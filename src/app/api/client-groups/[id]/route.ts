@@ -3,9 +3,7 @@ import mongoose from 'mongoose';
 import { connectToDatabase } from '@/lib/db';
 import { ClientGroupModel } from '@/models/ClientGroup';
 import { FacilityModel } from '@/models/Facility';
-import { ComplianceApplicabilityModel } from '@/models/ComplianceApplicability';
 import { getSessionFromRequest, authorizeRole } from '@/lib/auth';
-import { ComplianceType } from '@/types';
 import { deleteClientCompany, runDirectoryDeletion } from '@/lib/deleteClientDirectory';
 
 export async function GET(
@@ -149,36 +147,11 @@ export async function PATCH(
 
     const updates: Record<string, unknown> = {};
 
-    if (Array.isArray(body.enabledFrameworks)) {
-      const valid = ['RCO', 'RPO', 'PAT', 'CCTS'] as ComplianceType[];
-      const filtered = body.enabledFrameworks.filter((f: any) => valid.includes(f));
-      updates.enabledFrameworks = filtered;
-
-      // Sync facility compliances and facility documents
-      const facilities = await FacilityModel.find({ clientGroupId: group._id }).select('facilityId').lean();
-      const facilityIds = facilities.map((f) => f.facilityId);
-
-      if (facilityIds.length > 0) {
-        await FacilityModel.updateMany(
-          { clientGroupId: group._id },
-          { $set: { enabledFrameworks: filtered } }
-        );
-        // Disabled frameworks: mark isApplicable: false
-        const disabled = valid.filter((f) => !filtered.includes(f));
-        if (disabled.length > 0) {
-          await ComplianceApplicabilityModel.updateMany(
-            { facilityId: { $in: facilityIds }, complianceType: { $in: disabled } },
-            { $set: { isApplicable: false } }
-          );
-        }
-        // Enabled frameworks: mark isApplicable: true (or leave intact)
-        if (filtered.length > 0) {
-          await ComplianceApplicabilityModel.updateMany(
-            { facilityId: { $in: facilityIds }, complianceType: { $in: filtered } },
-            { $set: { isApplicable: true } }
-          );
-        }
-      }
+    if (body.enabledFrameworks !== undefined) {
+      return NextResponse.json(
+        { error: 'Manage compliance applicability for a specific facility and financial year.' },
+        { status: 400 }
+      );
     }
 
     if (typeof body.name === 'string' && body.name.trim()) updates.name = body.name.trim();
@@ -189,7 +162,7 @@ export async function PATCH(
 
     return NextResponse.json({
       success: true,
-      message: 'Client group frameworks updated successfully.',
+      message: 'Client group updated successfully.',
       data: updatedGroup,
     });
   } catch (error) {

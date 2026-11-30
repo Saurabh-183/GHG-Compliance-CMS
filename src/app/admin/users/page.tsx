@@ -1340,9 +1340,7 @@ export default function AdminUsersPage() {
                           <div className="flex flex-wrap items-center gap-1 pt-1">
                             {(() => {
                               const userFacs = facilities.filter(
-                                (f) =>
-                                  (user.authorizedFacilityIds && user.authorizedFacilityIds.includes(f.facilityId)) ||
-                                  (user.clientGroupId && (f.clientGroupId === user.clientGroupId || (f as any).clientGroupId?._id === user.clientGroupId))
+                                (f) => user.authorizedFacilityIds?.includes(f.facilityId.toUpperCase())
                               );
                               const facFws = Array.from(
                                 new Set(

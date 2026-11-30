@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Loader2, Save } from 'lucide-react';
 import type { ComplianceType } from '@/types';
 import { notify } from '@/lib/notify';
-import { getCurrentFinancialYear, getRollingFinancialYears, normalizeFinancialYearPeriod } from '@/lib/financialYears';
+import { getApplicabilityYears, getCurrentFinancialYear, isEditableApplicabilityYear, normalizeFinancialYearPeriod } from '@/lib/financialYears';
 import { useAuth } from '@/context/AuthContext';
 import { FormControl, Select, MenuItem, SelectChangeEvent } from '@mui/material';
 
@@ -103,13 +103,14 @@ const getMuiMenuProps = (isDark: boolean) => ({
 export default function FacilityComplianceYearSettings({ initialFacilityId, onSaved }: { initialFacilityId?: string; onSaved?: () => void } = {}) {
   const { theme } = useAuth();
   const isDark = theme === 'dark';
-  const years = useMemo(() => getRollingFinancialYears(), []);
+  const years = useMemo(() => getApplicabilityYears(), []);
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [records, setRecords] = useState<Applicability[]>([]);
   const [facilityId, setFacilityId] = useState(initialFacilityId || '');
   const [bulkFacilityIds, setBulkFacilityIds] = useState<string[]>([]);
   const [mode, setMode] = useState<'single' | 'bulk'>('single');
   const [period, setPeriod] = useState(getCurrentFinancialYear());
+  const canEditPeriod = isEditableApplicabilityYear(period);
   const [selected, setSelected] = useState<ComplianceType[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -177,6 +178,7 @@ export default function FacilityComplianceYearSettings({ initialFacilityId, onSa
   };
 
   async function save() {
+    if (!canEditPeriod) return;
     const targetFacilityIds = mode === 'single' ? [facilityId] : bulkFacilityIds;
     if (!targetFacilityIds.length || targetFacilityIds.some((id) => !id)) {
       notify.error(mode === 'single' ? 'Select a facility first.' : 'Select at least one facility.');
@@ -254,11 +256,12 @@ export default function FacilityComplianceYearSettings({ initialFacilityId, onSa
             </button>
             <button
               type="button"
+              disabled={!canEditPeriod}
               onClick={() => {
                 setBulkFacilityIds((current) => current.length ? current : facilityId ? [facilityId] : []);
                 setMode('bulk');
               }}
-              className={`rounded-lg border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`rounded-lg border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                 mode === 'bulk'
                   ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 shadow-2xs'
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
@@ -327,7 +330,11 @@ export default function FacilityComplianceYearSettings({ initialFacilityId, onSa
               <FormControl fullWidth size="small">
                 <Select
                   value={period}
-                  onChange={(event: SelectChangeEvent) => setPeriod(event.target.value)}
+                  onChange={(event: SelectChangeEvent) => {
+                    const year = event.target.value;
+                    setPeriod(year);
+                    if (!isEditableApplicabilityYear(year)) setMode('single');
+                  }}
                   displayEmpty
                   sx={getMuiSelectSx(isDark)}
                   MenuProps={getMuiMenuProps(isDark)}
@@ -340,7 +347,7 @@ export default function FacilityComplianceYearSettings({ initialFacilityId, onSa
                 </Select>
               </FormControl>
               <span className="block font-normal text-[11px] text-slate-500 dark:text-slate-400">
-                Only the previous, current and upcoming financial years are shown.
+                Published historical years are read-only.
               </span>
             </div>
           </div>
@@ -356,7 +363,12 @@ export default function FacilityComplianceYearSettings({ initialFacilityId, onSa
               </span>
             </div>
           )}
-          {mode === 'bulk' && (
+          {!canEditPeriod && (
+            <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+              Historical applicability is locked. Admin editing starts at FY2026-27.
+            </p>
+          )}
+          {mode === 'bulk' && canEditPeriod && (
             <div className="mt-4 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 p-3 text-xs text-amber-900 dark:text-amber-200">
               The same framework selection will be applied to all <strong className="font-bold">{bulkFacilityIds.length}</strong> selected facilities for <strong className="font-bold font-mono">{period}</strong>. Other financial years are not modified.
             </div>
@@ -371,7 +383,7 @@ export default function FacilityComplianceYearSettings({ initialFacilityId, onSa
                 <button
                   key={framework.type}
                   type="button"
-                  disabled={!selectedCount}
+                  disabled={!selectedCount || !canEditPeriod}
                   onClick={() => toggleFramework(framework.type)}
                   className={`flex items-center justify-between rounded-xl border p-4 text-left transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                     checked
@@ -410,7 +422,7 @@ export default function FacilityComplianceYearSettings({ initialFacilityId, onSa
             <button
               type="button"
               onClick={() => void save()}
-              disabled={saving || !selectedCount}
+              disabled={saving || !selectedCount || !canEditPeriod}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

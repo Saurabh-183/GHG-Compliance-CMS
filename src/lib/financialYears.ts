@@ -34,7 +34,7 @@ export function getCurrentFinancialYear(date: Date = new Date()): string {
 
 /** Accepts FY2026-27 or 2026-27 and returns canonical FY-prefixed form. */
 export function normalizeFinancialYearPeriod(period: string): string | null {
-  const match = String(period || '').trim().match(/^(?:FY)?(20\d{2})-(\d{2})$/i);
+  const match = String(period || '').trim().match(/^(?:FY\s*)?(20\d{2})-(\d{2})$/i);
   if (!match) return null;
 
   const startYear = Number(match[1]);
@@ -47,4 +47,13 @@ export function normalizeFinancialYearPeriod(period: string): string | null {
 export function isRollingFinancialYear(period: string, date: Date = new Date()): boolean {
   const normalized = normalizeFinancialYearPeriod(period);
   return normalized !== null && getRollingFinancialYears(date).includes(normalized);
+}
+
+export function isEditableApplicabilityYear(period: string): boolean {
+  const normalized = normalizeFinancialYearPeriod(period);
+  return normalized !== null && normalized >= 'FY2026-27';
+}
+
+export function getApplicabilityYears(date: Date = new Date()): string[] {
+  return [...new Set(['FY2024-25', 'FY2025-26', ...getRollingFinancialYears(date)])].sort();
 }

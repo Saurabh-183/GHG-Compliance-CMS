@@ -1,41 +1,26 @@
-import { getRollingFinancialYears, normalizeFinancialYearPeriod } from '@/lib/financialYears';
+import { getApplicabilityYears, getRollingFinancialYears, normalizeFinancialYearPeriod } from '@/lib/financialYears';
+import { preferWorkflowStatus } from '@/lib/complianceWorkflow';
 import type {
   ComplianceType,
   IComplianceMatrixCell,
   IComplianceApplicability,
   IAssessment,
-  WorkflowStatus,
 } from '@/types';
 
 /**
- * Matrix rows are a live view of the rolling previous/current/upcoming FYs.
- * Historical records stay in MongoDB but are not expanded into active columns.
+ * The matrix includes the published report years and the rolling financial years.
  */
 export const COMPLIANCE_FRAMEWORKS: ComplianceType[] = ['RCO', 'RPO', 'PAT', 'CCTS'];
 export const COMPLIANCE_PERIODS = getRollingFinancialYears();
 
 /** Call at request/render time when the current FY must be recalculated. */
 export function getCompliancePeriods(): string[] {
-  return getRollingFinancialYears();
+  return getApplicabilityYears();
 }
-
-const WORKFLOW_STATUS_RANK: Record<string, number> = {
-  NOT_STARTED: 0,
-  DATA_COLLECTION: 1,
-  UNDER_REVIEW: 2,
-  APPROVED: 3,
-  SUBMITTED: 4,
-};
 
 function resolveMatrixPeriod(period: string): string | undefined {
   const normalized = normalizeFinancialYearPeriod(period);
   return normalized && getCompliancePeriods().includes(normalized) ? normalized : undefined;
-}
-
-function preferWorkflowStatus(current: WorkflowStatus, next: WorkflowStatus): WorkflowStatus {
-  const currentRank = WORKFLOW_STATUS_RANK[current] ?? 0;
-  const nextRank = WORKFLOW_STATUS_RANK[next] ?? 0;
-  return nextRank >= currentRank ? next : current;
 }
 
 /** Kept for backwards compatibility. No defaults are fabricated. */

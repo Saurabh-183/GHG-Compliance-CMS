@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { IFacilityComplianceMatrix, ComplianceType } from '@/types';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { ArrowUpRight, HelpCircle } from 'lucide-react';
-import { getRollingFinancialYears } from '@/lib/financialYears';
 
 interface ComplianceMatrixTableProps {
   data: IFacilityComplianceMatrix;
@@ -32,8 +31,7 @@ const complianceLabels: Record<ComplianceType, { title: string; subtitle: string
 };
 
 export const ComplianceMatrixTable: React.FC<ComplianceMatrixTableProps> = ({ data, requestHref }) => {
-  const { compliances, matrix, facility } = data;
-  const periods = getRollingFinancialYears();
+  const { compliances, matrix, facility, periods } = data;
   return (
     <div className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shadow-md">
       <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/40">
@@ -74,7 +72,7 @@ export const ComplianceMatrixTable: React.FC<ComplianceMatrixTableProps> = ({ da
             {compliances.length === 0 ? (
               <tr>
                 <td colSpan={periods.length + 1} className="px-4 py-8 text-center text-sm text-slate-500">
-                  No compliance frameworks have been assigned to this facility for the previous, current or upcoming financial year.
+                    No compliance frameworks are applicable for the years shown.
                 </td>
               </tr>
             ) : null}

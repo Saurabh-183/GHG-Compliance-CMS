@@ -5,6 +5,8 @@ import { AssessmentModel } from '@/models/Assessment';
 import { ComplianceApplicabilityModel } from '@/models/ComplianceApplicability';
 import { getClientFacilityIds } from '@/lib/clientFacilityAccess';
 import { getSessionFromRequest, isAuthorizedForFacility, authorizeRole } from '@/lib/auth';
+import { loadComplianceWorkflow } from '@/lib/loadComplianceWorkflow';
+import { complianceScopeKey } from '@/lib/complianceWorkflow';
 
 export async function GET(
   request: NextRequest,
@@ -22,10 +24,6 @@ export async function GET(
         .populate('assignedConsultantId', 'name email designation')
         .populate('assignedReviewerId', 'name email designation')
         .lean();
-    }
-
-    if (!assessment) {
-      assessment = await AssessmentModel.findOne({ _id: id }).lean();
     }
 
     if (!assessment) {
@@ -80,10 +78,6 @@ export async function GET(
             documentLinks: {},
             version: 0,
           };
-          return NextResponse.json({
-            success: true,
-            data: virtualAssessment,
-          });
         }
       }
     }
@@ -96,7 +90,7 @@ export async function GET(
       facilityId: String(assessment.facilityId).toUpperCase(),
       complianceType: assessment.complianceType,
       isApplicable: true,
-    }).select('period').lean();
+    }).select('facilityId complianceType period workflowStatus').lean();
     const assessmentPeriod = String(assessment.period).toLowerCase();
     const assessmentYear = assessmentPeriod.match(/20\d{2}-\d{2}/)?.[0];
     const isConfigured = applicability.some((row) => {
@@ -116,6 +110,8 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    const workflow = await loadComplianceWorkflow(applicability, [assessment]);
+    const workflowStatus = workflow.get(complianceScopeKey(assessment)) ?? assessment.workflowStatus;
     const approvedBy = assessment.approvedBy as { name?: string } | undefined;
     const approvedAt =
       assessment.approvedAt instanceof Date
@@ -128,6 +124,7 @@ export async function GET(
         success: true,
         data: {
           ...assessment,
+          workflowStatus,
           _id: assessment._id.toString(),
           approvedByName: approvedBy?.name,
           approvedAt,
@@ -141,6 +138,7 @@ export async function GET(
       success: true,
       data: {
         ...assessment,
+        workflowStatus,
         _id: assessment._id.toString(),
         approvedByName: approvedBy?.name,
         approvedAt,

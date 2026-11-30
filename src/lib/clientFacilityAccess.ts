@@ -10,20 +10,33 @@ import { ClientGroupModel } from '@/models/ClientGroup';
 export async function getClientFacilityIds(clientGroupId?: string | null): Promise<string[]> {
   if (!clientGroupId) return [];
 
-  let groupRef: string | mongoose.Types.ObjectId = clientGroupId;
+  let groupRef = clientGroupId.toLowerCase();
   if (!mongoose.Types.ObjectId.isValid(clientGroupId)) {
     const group = await ClientGroupModel.findOne({
       code: clientGroupId.trim().toUpperCase(),
     }).select('_id').lean();
     if (!group?._id) return [];
-    groupRef = group._id;
+    groupRef = String(group._id);
   }
 
-  const facilities = await FacilityModel.find({
-    clientGroupId: groupRef,
-    status: { $ne: 'INACTIVE' },
-  }).select('facilityId').lean();
+  const byGroup = await getClientFacilityIdsByGroup([groupRef]);
+  return byGroup.get(groupRef) ?? [];
+}
 
-  const ids: string[] = facilities.map((facility: { facilityId: string }) => facility.facilityId.toUpperCase());
-  return Array.from(new Set<string>(ids));
+export async function getClientFacilityIdsByGroup(clientGroupIds: string[]): Promise<Map<string, string[]>> {
+  if (!clientGroupIds.length) return new Map();
+
+  const facilities = await FacilityModel.find({
+    clientGroupId: { $in: clientGroupIds },
+    status: { $ne: 'INACTIVE' },
+  }).select('clientGroupId facilityId').sort({ facilityId: 1 }).lean();
+
+  const byGroup = new Map<string, string[]>();
+  for (const facility of facilities) {
+    const groupId = String(facility.clientGroupId);
+    const ids = byGroup.get(groupId) ?? [];
+    ids.push(facility.facilityId.toUpperCase());
+    byGroup.set(groupId, ids);
+  }
+  return byGroup;
 }

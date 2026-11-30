@@ -7,6 +7,7 @@ import { UserModel } from '@/models/User';
 import { FacilityModel } from '@/models/Facility';
 import { ClientGroupModel } from '@/models/ClientGroup';
 import { Notification } from '@/models/Notification';
+import { getClientFacilityIdsByGroup } from '@/lib/clientFacilityAccess';
 
 export async function GET(request: NextRequest) {
   const session = getSessionFromRequest(request);
@@ -14,6 +15,10 @@ export async function GET(request: NextRequest) {
   try {
     await connectToDatabase();
     const users = await UserModel.find({}).select('-passwordHash').sort({ createdAt: -1 }).lean();
+    const clientGroupIds = [...new Set(users.flatMap((user) =>
+      user.role === 'CLIENT' && user.clientGroupId ? [String(user.clientGroupId)] : []
+    ))];
+    const clientFacilityIds = await getClientFacilityIdsByGroup(clientGroupIds);
     return NextResponse.json({
       success: true,
       data: users.map((u) => ({
@@ -21,6 +26,9 @@ export async function GET(request: NextRequest) {
         _id: u._id.toString(),
         clientGroupId: u.clientGroupId?.toString(),
         clientGroupIds: (u.clientGroupIds || []).map((id) => id.toString()),
+        authorizedFacilityIds: u.role === 'CLIENT'
+          ? clientFacilityIds.get(String(u.clientGroupId)) ?? []
+          : u.authorizedFacilityIds,
         mobileNo: u.mobileNo,
         managerName: u.managerName,
         capacity: u.capacity,

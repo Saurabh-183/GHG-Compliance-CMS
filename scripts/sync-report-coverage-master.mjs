@@ -125,9 +125,9 @@ async function main() {
     );
   }
 
-  await mongoose.connect(
-    process.env.MONGODB_URI || process.env.MONGO_URL
-  );
+  process.env.MONGODB_URI ||= process.env.MONGO_URL;
+  const { connectToDatabase } = await import('../src/lib/db.ts');
+  await connectToDatabase();
 
   const db = mongoose.connection.db;
 
@@ -518,7 +518,7 @@ if (accidentallyIncluded.length > 0) {
   // This backup covers matched facilities and their applicability records.
   const backupDir = path.join(
     ROOT,
-    'backups',
+    '.data',
     'compliance-coverage'
   );
 
@@ -628,12 +628,21 @@ if (accidentallyIncluded.length > 0) {
 
   const matrixPeriods = [
     'FY2024-25',
-    'FY2025-26',
-    'FY2026-27'
+    'FY2025-26'
   ];
 
   let disabledCount = 0;
   let enabledCount = 0;
+  const existingByFacility = new Map();
+  for (const record of beforeApplicability) {
+    const records = existingByFacility.get(record.facilityId) || [];
+    records.push(record);
+    existingByFacility.set(record.facilityId, records);
+  }
+  const historicalPeriod = (period) => {
+    const canonical = 'FY' + String(period || '').trim().replace(/^FY\s*/i, '');
+    return matrixPeriods.includes(canonical) ? canonical : null;
+  };
 
   // IMPORTANT:
   // Only facilities resolved from the authoritative report master
@@ -684,27 +693,23 @@ if (accidentallyIncluded.length > 0) {
       )
     );
 
-    // Reconcile RCO/RPO/PAT/CCTS for the two source years
-    // plus FY2026-27, which is explicitly absent from the master.
+    // Reconcile RCO/RPO/PAT/CCTS for the two source years.
     // Other frameworks, other periods, and unlisted facilities
     // remain untouched. No assessments or workflow records are deleted.
     for (const complianceType of frameworks) {
       for (const period of matrixPeriods) {
         const key = `${complianceType}|${period}`;
 
-        const previous = await applicabilityCol.findOne({
-          facilityId,
-          complianceType,
-          period
-        });
+        const scopedRecords = (existingByFacility.get(facilityId) || []).filter(
+          (record) => record.complianceType === complianceType && historicalPeriod(record.period) === period
+        );
+        const previous = scopedRecords.find((record) => record.period === period) || scopedRecords[0];
 
         if (!desiredKeys.has(key)) {
-          if (
-            previous &&
-            previous.isApplicable !== false
-          ) {
-            await applicabilityCol.updateOne(
-              { _id: previous._id },
+          const activeIds = scopedRecords.filter((record) => record.isApplicable !== false).map((record) => record._id);
+          if (activeIds.length) {
+            const result = await applicabilityCol.updateMany(
+              { _id: { $in: activeIds } },
               {
                 $set: {
                   isApplicable: false,
@@ -714,7 +719,7 @@ if (accidentallyIncluded.length > 0) {
               }
             );
 
-            disabledCount += 1;
+            disabledCount += result.modifiedCount;
           }
 
           continue;
@@ -730,13 +735,14 @@ if (accidentallyIncluded.length > 0) {
             : 'PENDING_DETERMINATION';
 
         await applicabilityCol.updateOne(
-          {
+          previous ? { _id: previous._id } : {
             facilityId,
             complianceType,
             period
           },
           {
             $set: {
+              period,
               isApplicable: true,
               workflowStatus:
                 previous?.workflowStatus || 'NOT_STARTED',
@@ -749,7 +755,6 @@ if (accidentallyIncluded.length > 0) {
             $setOnInsert: {
               facilityId,
               complianceType,
-              period,
               authority: ['RCO', 'RPO'].includes(complianceType)
                 ? 'State Electricity Regulatory Commission (SERC)'
                 : 'Bureau of Energy Efficiency (BEE)',
@@ -767,10 +772,34 @@ if (accidentallyIncluded.length > 0) {
           { upsert: true }
         );
 
+        const duplicateIds = scopedRecords.filter((record) => record.isApplicable && !record._id.equals(previous?._id)).map((record) => record._id);
+        if (duplicateIds.length) {
+          await applicabilityCol.updateMany(
+            { _id: { $in: duplicateIds } },
+            { $set: { isApplicable: false, complianceOutcome: 'NOT_APPLICABLE', updatedAt: new Date() } }
+          );
+        }
+
         enabledCount += 1;
       }
     }
   }
+
+  const after = await applicabilityCol.find({ facilityId: { $in: matchedFacilityIds } }).toArray();
+  const keyFor = (row) => `${row.facilityId}|${row.complianceType}|${row.period}`;
+  const expected = new Set(resolved.flatMap(({ facility, desired }) =>
+    desired.map((row) => keyFor({ ...row, facilityId: String(facility.facilityId).toUpperCase() }))
+  ));
+  const actual = after.filter((row) => row.isApplicable && historicalPeriod(row.period) && frameworks.includes(row.complianceType)).map(keyFor);
+  if (actual.length !== expected.size || actual.some((key) => !expected.delete(key)) || expected.size) {
+    throw new Error('Database verification failed: historical applicability does not match the source.');
+  }
+  const nonHistorical = (rows) => rows.filter((row) => !historicalPeriod(row.period))
+    .map((row) => JSON.stringify(row)).sort();
+  if (JSON.stringify(nonHistorical(beforeApplicability)) !== JSON.stringify(nonHistorical(after))) {
+    throw new Error('Database verification found a change outside the historical years.');
+  }
+  console.log(`Verified ${actual.length} source applicability rows and unchanged non-historical applicability.`);
 
   // Existing facilities absent from the report master
   // are deliberately left untouched.

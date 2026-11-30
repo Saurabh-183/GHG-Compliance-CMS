@@ -50,7 +50,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const { id } = await params;
     const requirement = await DataRequirementModel.findById(id).populate('datasetId').lean();
-    if (!requirement) return NextResponse.json({ error: 'Requirement not found' }, { status: 404 });
+    if (!requirement || (session.role === 'CLIENT' && requirement.workflowStatus === 'DRAFT')) {
+      return NextResponse.json({ error: 'Requirement not found' }, { status: 404 });
+    }
 
     if (!isAuthorizedForFacility(session, requirement.facilityId)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

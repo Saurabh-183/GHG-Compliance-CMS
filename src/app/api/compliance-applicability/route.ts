@@ -5,7 +5,9 @@ import { FacilityModel } from '@/models/Facility';
 import { AssessmentModel } from '@/models/Assessment';
 import { getSessionFromRequest, authorizeRole, isAuthorizedForFacility } from '@/lib/auth';
 import type { ComplianceType, WorkflowStatus, ComplianceOutcome } from '@/types';
-import { normalizeFinancialYearPeriod, isRollingFinancialYear } from '@/lib/financialYears';
+import { normalizeFinancialYearPeriod, isEditableApplicabilityYear } from '@/lib/financialYears';
+import { loadComplianceWorkflow } from '@/lib/loadComplianceWorkflow';
+import { complianceScopeKey } from '@/lib/complianceWorkflow';
 
 type FrameworkSetting = {
   complianceType: ComplianceType;
@@ -17,7 +19,10 @@ export async function GET(request: NextRequest) {
     await connectToDatabase();
     const session = getSessionFromRequest(request);
     const facilityId = request.nextUrl.searchParams.get('facilityId');
+    const requestedPeriod = request.nextUrl.searchParams.get('period');
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const period = requestedPeriod ? normalizeFinancialYearPeriod(requestedPeriod) : null;
+    if (requestedPeriod && !period) return NextResponse.json({ error: 'Invalid financial year.' }, { status: 400 });
 
     const query: { facilityId?: string | { $in: string[] } } = {};
     if (!facilityId && session.role !== 'ADMIN') {
@@ -37,16 +42,18 @@ export async function GET(request: NextRequest) {
       query.facilityId = facilityId.toUpperCase();
     }
 
-    const records = await ComplianceApplicabilityModel.find(query)
+    const records = (await ComplianceApplicabilityModel.find(query)
       .populate('assignedConsultantId', 'name email')
       .populate('assignedReviewerId', 'name email')
       .sort({ period: 1 })
-      .lean();
+      .lean()).filter((record) => !period || normalizeFinancialYearPeriod(record.period) === period);
 
+    const workflow = await loadComplianceWorkflow(records.filter((record) => record.isApplicable));
     return NextResponse.json({
       success: true,
       data: records.map((record) => ({
         ...record,
+        workflowStatus: record.isApplicable ? workflow.get(complianceScopeKey(record)) ?? record.workflowStatus : record.workflowStatus,
         _id: record._id.toString(),
         deadline: record.deadline ? new Date(record.deadline).toISOString() : null,
       })),
@@ -63,7 +70,6 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    await connectToDatabase();
     const session = getSessionFromRequest(request);
     if (!authorizeRole(session, ['ADMIN'])) {
       return NextResponse.json(
@@ -77,10 +83,10 @@ export async function POST(request: NextRequest) {
     if (!normalizedPeriod) {
       return NextResponse.json({ error: 'Use a valid financial year, for example FY2026-27.' }, { status: 400 });
     }
-    if (!isRollingFinancialYear(normalizedPeriod)) {
+    if (!isEditableApplicabilityYear(normalizedPeriod)) {
       return NextResponse.json(
-        { error: 'You can configure only the previous, current or upcoming financial year.' },
-        { status: 400 }
+        { error: 'Historical compliance applicability is locked. Admins can edit FY2026-27 onward.' },
+        { status: 403 }
       );
     }
 
@@ -112,6 +118,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'You are not authorized to configure one or more selected facilities.' }, { status: 403 });
     }
 
+    await connectToDatabase();
     const facilities = await FacilityModel.find({ facilityId: { $in: facilityIds } });
     const foundIds = new Set<string>(facilities.map((facility: { facilityId: string }) => facility.facilityId.toUpperCase()));
     const missingIds = facilityIds.filter((id) => !foundIds.has(id));
