@@ -24,7 +24,7 @@ import {
 } from '@mui/material';
 import { ComplianceType, IClientGroup } from '@/types';
 import { CarbonCrunchLoader } from '@/components/common/CarbonCrunchLoader';
-import { watchClientDirectory } from '@/lib/watchClientDirectory';
+import { MOCK_CLIENT_GROUPS, MOCK_FACILITIES } from '@/lib/mockFallback';
 import { useAuth } from '@/context/AuthContext';
 import { notify } from '@/lib/notify';
 

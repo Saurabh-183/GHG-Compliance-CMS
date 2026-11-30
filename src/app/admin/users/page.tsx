@@ -389,8 +389,6 @@ export default function AdminUsersPage() {
       );
     });
   }, [users, groups, debouncedSearch]);
-  const deletesCompany = deleteConfirmUser?.role === 'CLIENT' && Boolean(deleteConfirmUser.clientGroupId);
-  const companyToDelete = groups.find((group) => group._id === deleteConfirmUser?.clientGroupId);
 
   async function handleDeleteUser() {
     if (!deleteConfirmUser) return;
@@ -405,7 +403,7 @@ export default function AdminUsersPage() {
       notify.success(data.message || 'User deleted.');
       setUsers((prev) => prev.filter((u) => u._id !== deleteConfirmUser._id));
       setDeleteConfirmUser(null);
-      await load();
+      void load();
     } catch (err: any) {
       notify.error(err.message || 'Error deleting user');
     } finally {
@@ -1542,9 +1540,9 @@ export default function AdminUsersPage() {
             Are you sure you want to delete <strong>{deleteConfirmUser?.name}</strong> ({deleteConfirmUser?.email})?
           </p>
           <p className="text-xs text-rose-600 dark:text-rose-400 mt-2 font-medium">
-            {deletesCompany
-              ? `This permanently deletes ${companyToDelete?.name || 'the linked client company'}, all its facilities and compliance records, and all its client login accounts.`
-              : 'This permanently deletes the user account and clears its facility assignments.'}
+            {deleteConfirmUser?.role === 'CLIENT'
+              ? 'This action will permanently delete the client user account, their company profile, and associated facility records from Clients & Units.'
+              : 'This action will permanently delete the user account and clear all their facility assignment mappings.'}
           </p>
         </DialogContent>
         <DialogActions sx={{ p: 2, gap: 1 }}>
