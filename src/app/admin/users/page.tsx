@@ -400,7 +400,7 @@ export default function AdminUsersPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to delete user');
-      notify.success(`User ${deleteConfirmUser.email} deleted successfully`);
+      notify.success(data.message || 'User deleted.');
       setUsers((prev) => prev.filter((u) => u._id !== deleteConfirmUser._id));
       setDeleteConfirmUser(null);
       void load();
@@ -1533,7 +1533,7 @@ export default function AdminUsersPage() {
         }}
       >
         <DialogTitle sx={{ fontWeight: 600, color: isDark ? '#FFFFFF' : '#0F172A' }}>
-          Delete User Account
+          {deletesCompany ? 'Delete Client Company' : 'Delete User Account'}
         </DialogTitle>
         <DialogContent>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
@@ -1561,7 +1561,7 @@ export default function AdminUsersPage() {
             disabled={isDeletingUser}
             sx={{ textTransform: 'none', borderRadius: '8px', fontWeight: 600 }}
           >
-            {isDeletingUser ? 'Deleting...' : 'Delete User'}
+            {isDeletingUser ? 'Deleting...' : deletesCompany ? 'Delete Client Company' : 'Delete User'}
           </Button>
         </DialogActions>
       </Dialog>
