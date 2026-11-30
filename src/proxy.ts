@@ -47,8 +47,16 @@ export async function proxy(request: NextRequest) {
     }
   }
   if (!user || !accountExists) {
-    if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
-    const url = new URL('/login', request.url); url.searchParams.set('redirect', pathname);
+    if (pathname.startsWith('/api/')) {
+      const apiRes = NextResponse.json({ error: 'Account disabled or unauthenticated.' }, { status: 401 });
+      apiRes.cookies.set('cc_auth_token', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
+      return apiRes;
+    }
+    const url = new URL('/login', request.url);
+    url.searchParams.set('redirect', pathname);
+    if (user && !accountExists) {
+      url.searchParams.set('error', 'disabled');
+    }
     const response = NextResponse.redirect(url);
     response.cookies.set('cc_auth_token', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
     return response;

@@ -35,21 +35,29 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('error') === 'disabled') {
+        setError('This account has been disabled. Please contact your administrator to reactivate your access.');
+      }
+    }
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setError(null);
 
     try {
-      const ok = await login(email, password);
+      const res = await login(email, password);
 
-      if (ok) {
+      if (res.success) {
         router.push('/');
       } else {
         const errMsg =
-          'Invalid credentials. Please verify your email and password.';
+          res.error || 'Invalid credentials. Please verify your email and password.';
         setError(errMsg);
-        notify.error(errMsg);
       }
     } catch {
       const errMsg = 'Network error during authentication';

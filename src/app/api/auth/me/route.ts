@@ -14,9 +14,29 @@ export async function GET(request: NextRequest) {
   try {
     await connectToDatabase();
     const user = isMongoObjectId(session.userId)
-      ? await UserModel.findOne({ _id: session.userId, role: session.role, status: { $nin: ['DISABLED', 'LOCKED'] } })
+      ? await UserModel.findById(session.userId).lean()
       : null;
     if (user) {
+      const userStatus = String(user.status || 'ACTIVE').trim().toUpperCase();
+      if (userStatus !== 'ACTIVE') {
+        const response = NextResponse.json(
+          {
+            authenticated: false,
+            user: null,
+            error: 'This account has been disabled. Please contact your administrator.',
+          },
+          { status: 403 }
+        );
+        response.cookies.set('cc_auth_token', '', {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/',
+          maxAge: 0,
+        });
+        return response;
+      }
+
       const clientGroupId = user.clientGroupId ? user.clientGroupId.toString() : undefined;
       let clientGroupCode: string | undefined;
       let clientGroupName: string | undefined;
@@ -53,7 +73,15 @@ export async function GET(request: NextRequest) {
   }
 
   if (isMongoObjectId(session.userId)) {
-    return NextResponse.json({ authenticated: false, user: null });
+    const response = NextResponse.json({ authenticated: false, user: null, error: 'Account not found.' }, { status: 401 });
+    response.cookies.set('cc_auth_token', '', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 0,
+    });
+    return response;
   }
 
   // Gracefully fallback to the verified JWT session payload
