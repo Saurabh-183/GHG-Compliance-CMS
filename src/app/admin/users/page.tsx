@@ -349,6 +349,8 @@ export default function AdminUsersPage() {
   // Delete User State
   const [deleteConfirmUser, setDeleteConfirmUser] = useState<Account | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState(false);
+  const deletesCompany = deleteConfirmUser?.role === 'CLIENT' && Boolean(deleteConfirmUser.clientGroupId);
+  const companyToDelete = groups.find((group) => group._id === deleteConfirmUser?.clientGroupId);
 
   // Debounced Search State for Existing Accounts
   const [searchQuery, setSearchQuery] = useState('');
@@ -1540,7 +1542,9 @@ export default function AdminUsersPage() {
             Are you sure you want to delete <strong>{deleteConfirmUser?.name}</strong> ({deleteConfirmUser?.email})?
           </p>
           <p className="text-xs text-rose-600 dark:text-rose-400 mt-2 font-medium">
-            {deleteConfirmUser?.role === 'CLIENT'
+            {deletesCompany
+              ? `This permanently deletes ${companyToDelete?.name || 'the linked client company'}, all its facilities and compliance records, and all its client login accounts.`
+              : deleteConfirmUser?.role === 'CLIENT'
               ? 'This action will permanently delete the client user account, their company profile, and associated facility records from Clients & Units.'
               : 'This action will permanently delete the user account and clear all their facility assignment mappings.'}
           </p>
