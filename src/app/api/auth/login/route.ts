@@ -68,7 +68,25 @@ export async function POST(request: NextRequest) {
     if (!user || !user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
-    if (user.status && user.status !== 'ACTIVE') return NextResponse.json({ error: 'This account is disabled. Contact your administrator.' }, { status: 403 });
+    const userStatus = String(user.status || 'ACTIVE').trim().toUpperCase();
+    if (userStatus === 'DISABLED') {
+      return NextResponse.json(
+        { error: 'This account has been disabled. Please contact your administrator to reactivate your access.' },
+        { status: 403 }
+      );
+    }
+    if (userStatus === 'LOCKED') {
+      return NextResponse.json(
+        { error: 'This account has been locked. Please contact your administrator to unlock your access.' },
+        { status: 403 }
+      );
+    }
+    if (userStatus !== 'ACTIVE') {
+      return NextResponse.json(
+        { error: 'This account is currently inactive. Please contact your administrator.' },
+        { status: 403 }
+      );
+    }
     if (user.role === 'CLIENT' && !user.clientGroupId) return NextResponse.json({ error: 'Your company account is not configured. Contact your administrator.' }, { status: 403 });
     let authorizedFacilityIds = user.authorizedFacilityIds || [];
     if (user.role === 'CONSULTANT' && authorizedFacilityIds.length === 0) {
@@ -104,10 +122,20 @@ export async function GET(request: NextRequest) {
   try {
     await connectToDatabase();
     const user: IUserDocument | null = isMongoObjectId(session.userId)
-      ? await UserModel.findOne({ _id: session.userId, role: session.role, status: { $nin: ['DISABLED', 'LOCKED'] } })
+      ? await UserModel.findById(session.userId)
       : await findUserForSession(session);
 
     if (user) {
+      const userStatus = String(user.status || 'ACTIVE').trim().toUpperCase();
+      if (userStatus !== 'ACTIVE') {
+        const response = NextResponse.json(
+          { authenticated: false, error: 'This account has been disabled. Please contact your administrator.' },
+          { status: 403 }
+        );
+        response.cookies.set(COOKIE_NAME, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
+        return response;
+      }
+
       return NextResponse.json({
         authenticated: true,
         user: {
@@ -129,7 +157,9 @@ export async function GET(request: NextRequest) {
   }
 
   if (isMongoObjectId(session.userId)) {
-    return NextResponse.json({ authenticated: false }, { status: 401 });
+    const response = NextResponse.json({ authenticated: false }, { status: 401 });
+    response.cookies.set(COOKIE_NAME, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
+    return response;
   }
 
   return NextResponse.json({

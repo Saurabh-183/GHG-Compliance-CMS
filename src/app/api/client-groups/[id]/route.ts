@@ -100,15 +100,24 @@ export async function DELETE(
   }
 
   const { id } = await params;
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return NextResponse.json({ error: 'Invalid client group ID.' }, { status: 400 });
-  }
 
   try {
-    const deleted = await runDirectoryDeletion((session) => deleteClientCompany(id, session));
+    await connectToDatabase();
+    let groupId = id;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      const group = await ClientGroupModel.findOne({
+        $or: [{ code: id.toUpperCase() }, { name: { $regex: new RegExp(`^${id}$`, 'i') } }]
+      }).select('_id').lean();
+      if (!group) {
+        return NextResponse.json({ error: 'Client group not found.' }, { status: 404 });
+      }
+      groupId = String(group._id);
+    }
+
+    const deleted = await runDirectoryDeletion((session) => deleteClientCompany(groupId, session));
 
     return deleted
-      ? NextResponse.json({ success: true })
+      ? NextResponse.json({ success: true, message: 'Client company deleted successfully.' })
       : NextResponse.json({ error: 'Client group not found.' }, { status: 404 });
   } catch (error) {
     console.error('Client group deletion failed:', error);
