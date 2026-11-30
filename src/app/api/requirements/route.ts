@@ -30,7 +30,9 @@ export async function GET(request: NextRequest) {
     const query: {
       facilityId?: string | { $in: string[] };
       period?: string;
+      workflowStatus?: { $ne: 'DRAFT' };
     } = {};
+    if (session.role === 'CLIENT') query.workflowStatus = { $ne: 'DRAFT' };
 
     if (facilityId) {
       if (!isAuthorizedForFacility(session, facilityId)) {

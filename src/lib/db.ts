@@ -1,4 +1,4 @@
-import mongoose, { Connection } from 'mongoose';
+import mongoose, { type Connection } from 'mongoose';
 import dns from 'dns';
 
 function normalizeMongoUri(uri: string): string {

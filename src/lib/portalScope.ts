@@ -1,6 +1,5 @@
 import { DEFAULT_CHECKLIST_PERIOD } from '@/lib/facilityDataChecklistTemplate';
-import { COMPLIANCE_PERIODS } from '@/lib/complianceMatrixData';
-import { getCurrentFinancialYear, isRollingFinancialYear } from '@/lib/financialYears';
+import { getApplicabilityYears, getCurrentFinancialYear } from '@/lib/financialYears';
 import type { IAuthUserSession, IUser } from '@/types';
 
 /** Demo Trident units — default client portal scope when JWT has no facility list */
@@ -56,7 +55,7 @@ export function filterFacilitiesToPortalScope<T extends { facilityId: string; cl
 export const PORTAL_FACILITY_KEY = 'portalSelectedFacilityId';
 export const PORTAL_PERIOD_KEY = 'portalSelectedPeriod';
 
-export const PORTAL_PERIOD_OPTIONS = COMPLIANCE_PERIODS;
+export const PORTAL_PERIOD_OPTIONS = getApplicabilityYears();
 
 export function readPortalFacilityId(): string {
   if (typeof window === 'undefined') return '';
@@ -66,7 +65,7 @@ export function readPortalFacilityId(): string {
 export function readPortalPeriod(): string {
   if (typeof window === 'undefined') return DEFAULT_CHECKLIST_PERIOD;
   const saved = sessionStorage.getItem(PORTAL_PERIOD_KEY);
-  return saved && isRollingFinancialYear(saved) ? saved : getCurrentFinancialYear();
+  return saved && PORTAL_PERIOD_OPTIONS.includes(saved) ? saved : getCurrentFinancialYear();
 }
 
 export function writePortalScope(facilityId: string, period: string): void {

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { watchClientDirectory } from '@/lib/watchClientDirectory';
 import { FormControl, Select, MenuItem, SelectChangeEvent } from '@mui/material';
 import { IDataRequirement, IFacility, IFacilityComplianceMatrix } from '@/types';
 import { ComplianceMatrixTable } from '@/components/compliance/ComplianceMatrixTable';
@@ -50,6 +51,7 @@ export default function ClientFacilityOverviewPage() {
   }, [facilityId, selectedPeriod]);
 
   useEffect(() => {
+    const controller = new AbortController();
     async function loadData() {
       try {
         const reqParams = new URLSearchParams({
@@ -57,20 +59,26 @@ export default function ClientFacilityOverviewPage() {
           period: selectedPeriod,
         });
         const [facRes, reqRes] = await Promise.all([
-          fetch(`/api/facilities/${facilityId}`).catch(() => null),
+          fetch(`/api/facilities/${encodeURIComponent(facilityId)}`, { cache: 'no-store', signal: controller.signal }).catch(() => null),
           fetch(`/api/requirements?${reqParams.toString()}`, {
             credentials: 'include',
             cache: 'no-store',
+            signal: controller.signal,
           }).catch(() => null),
         ]);
+        if (controller.signal.aborted) return;
 
         if (facRes && facRes.ok) {
           const facData = (await facRes.json()) as { data: IFacility };
+          if (controller.signal.aborted) return;
           setFacility(facData.data);
+        } else if (facRes?.status === 403 || facRes?.status === 404) {
+          setFacility(null);
         }
         let scopedReqs: IDataRequirement[] = [];
         if (reqRes && reqRes.ok) {
           const reqJson = (await reqRes.json()) as { data?: IDataRequirement[] };
+          if (controller.signal.aborted) return;
           scopedReqs = (reqJson.data || []).filter(
             (r) =>
               r.facilityId?.toUpperCase() === facilityId.toUpperCase() && r.period === selectedPeriod
@@ -84,10 +92,14 @@ export default function ClientFacilityOverviewPage() {
       } catch (err) {
         console.error('Error fetching facility data:', err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
-    loadData();
+    const stop = watchClientDirectory(loadData);
+    return () => {
+      stop();
+      controller.abort();
+    };
   }, [facilityId, selectedPeriod]);
 
   useEffect(() => {
@@ -105,8 +117,11 @@ export default function ClientFacilityOverviewPage() {
         console.error('Unable to load client compliance matrix:', error);
       }
     }
-    void loadComplianceMatrix();
-    return () => { cancelled = true; };
+    const stop = watchClientDirectory(loadComplianceMatrix);
+    return () => {
+      stop();
+      cancelled = true;
+    };
   }, [facilityId]);
 
   if (loading) {

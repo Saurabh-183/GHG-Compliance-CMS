@@ -10,6 +10,8 @@ import {
   isAuthorizedForFacility,
 } from '@/lib/auth';
 import type { ComplianceType } from '@/types';
+import { loadComplianceWorkflow } from '@/lib/loadComplianceWorkflow';
+import { complianceScopeKey } from '@/lib/complianceWorkflow';
 
 const isDevelopment = process.env.NODE_ENV === 'development';
 
@@ -157,8 +159,10 @@ export async function GET(
       getCompliancePeriods,
     } = await import('@/lib/complianceMatrixData');
 
+    const workflow = await loadComplianceWorkflow(applicabilityRecords.filter((record) => record.isApplicable), assessments);
     const formattedExistingApps = applicabilityRecords.map((record) => ({
       ...record,
+      workflowStatus: record.isApplicable ? workflow.get(complianceScopeKey(record)) ?? record.workflowStatus : record.workflowStatus,
       _id: record._id.toString(),
       deadline: record.deadline
         ? record.deadline.toISOString()
@@ -184,7 +188,7 @@ export async function GET(
     // Read-only endpoint: never create applicability or assessment records as a side effect.
 
     // A framework is shown only when it is enabled in at least one of the
-    // three active financial years for this facility.
+    // financial years displayed for this facility.
     const activeFrameworks: ComplianceType[] = (COMPLIANCE_FRAMEWORKS as ComplianceType[])
       .filter((framework) =>
         getCompliancePeriods().some((period) => matrix[framework]?.[period]?.isApplicable)

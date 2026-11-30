@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Select, MenuItem, FormControl } from '@mui/material';
 import { useAuth } from '@/context/AuthContext';
+import { watchClientDirectory } from '@/lib/watchClientDirectory';
 import { IDataRequirement, IFacilityComplianceMatrix, IComplianceApplicability } from '@/types';
 import { computePortalDataRequestPercentages } from '@/lib/requestStats';
 import {
@@ -118,9 +119,11 @@ export default function FacilityDashboardPage() {
     isDriveConnected: true,
   });
 
-  const loadMatrix = async () => {
-    setLoading(true);
-    setLoadError(null);
+  const loadMatrix = async (background = false, signal?: AbortSignal) => {
+    if (!background) {
+      setLoading(true);
+      setLoadError(null);
+    }
 
     try {
       const reqParams = new URLSearchParams({
@@ -129,19 +132,21 @@ export default function FacilityDashboardPage() {
       });
       const [res, driveRes, reqRes, filesRes] = await Promise.all([
         fetch(`/api/facilities/${encodeURIComponent(facilityId)}/compliance-matrix`, {
-          cache: 'no-store',
+          cache: 'no-store', signal,
         }).catch(() => null),
-        fetch(`/api/drive/connect?facilityId=${encodeURIComponent(facilityId)}`, {
-          cache: 'no-store',
+        background ? null : fetch(`/api/drive/connect?facilityId=${encodeURIComponent(facilityId)}`, {
+          cache: 'no-store', signal,
         }).catch(() => null),
         fetch(`/api/requirements?${reqParams.toString()}`, {
           credentials: 'include',
           cache: 'no-store',
+          signal,
         }).catch(() => null),
-        fetch(`/api/drive/files?facilityId=${encodeURIComponent(facilityId)}`, {
-          cache: 'no-store',
+        background ? null : fetch(`/api/drive/files?facilityId=${encodeURIComponent(facilityId)}`, {
+          cache: 'no-store', signal,
         }).catch(() => null),
       ]);
+      if (signal?.aborted) return;
 
       if (!res) {
         throw new Error('Could not reach the facility compliance API. Check that the development server is running.');
@@ -175,6 +180,7 @@ export default function FacilityDashboardPage() {
       if (!json.data?.facility) {
         throw new Error(json.error || 'The API response did not include facility data.');
       }
+      if (signal?.aborted) return;
 
       setMatrixData(json.data);
       setRawApplicability(json.data.rawApplicability || []);
@@ -194,6 +200,7 @@ export default function FacilityDashboardPage() {
 
       if (reqRes?.ok) {
         const reqJson = (await reqRes.json()) as { data?: IDataRequirement[] };
+        if (signal?.aborted) return;
         const scoped = (reqJson.data || []).filter(
           (r) =>
             r.facilityId?.toUpperCase() === facilityId.toUpperCase() &&
@@ -203,11 +210,12 @@ export default function FacilityDashboardPage() {
         setRequestProgress(computePortalDataRequestPercentages(scoped));
         const periodFiles = listClientSubmittedDriveFiles(scoped);
         setSubmissionFiles(periodFiles);
-      } else {
+      } else if (!background) {
         setRequestProgress(computePortalDataRequestPercentages([]));
         setSubmissionFiles([]);
       }
 
+      if (background) return;
       setDriveFiles([]);
       setDriveFilesError(!filesRes?.ok);
       if (filesRes?.ok) {
@@ -217,6 +225,7 @@ export default function FacilityDashboardPage() {
         }
       }
     } catch (error) {
+      if (signal?.aborted || background) return;
       console.error('Error loading facility dashboard:', error);
       setMatrixData(null);
       setLoadError(
@@ -225,7 +234,7 @@ export default function FacilityDashboardPage() {
           : 'An unexpected error occurred while loading this facility.'
       );
     } finally {
-      setLoading(false);
+      if (!background && !signal?.aborted) setLoading(false);
     }
   };
 
@@ -234,7 +243,17 @@ export default function FacilityDashboardPage() {
   }, [facilityId, selectedPeriod]);
 
   useEffect(() => {
-    loadMatrix();
+    const controller = new AbortController();
+    let initial = true;
+    const stop = watchClientDirectory(async () => {
+      const background = !initial;
+      initial = false;
+      await loadMatrix(background, controller.signal);
+    });
+    return () => {
+      stop();
+      controller.abort();
+    };
   }, [facilityId, selectedPeriod]);
 
   if (loading) {
@@ -257,7 +276,7 @@ export default function FacilityDashboardPage() {
         <div className="mt-5 flex items-center justify-center gap-4">
           <button
             type="button"
-            onClick={loadMatrix}
+            onClick={() => void loadMatrix()}
             className="rounded-md bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
           >
             Try Again

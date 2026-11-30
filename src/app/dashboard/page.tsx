@@ -6,6 +6,9 @@ import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { watchClientDirectory } from '@/lib/watchClientDirectory';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { FacilityWorkflowBadges } from '@/components/compliance/FacilityWorkflowBadges';
+import { useFacilityComplianceWorkflow } from '@/hooks/useFacilityComplianceWorkflow';
+import { PORTAL_PERIOD_OPTIONS, readPortalPeriod } from '@/lib/portalScope';
 import {
   Building2,
   Calendar,
@@ -43,6 +46,8 @@ export default function DashboardPage() {
   const [checklistFacilityId, setChecklistFacilityId] = useState<string>('');
   const [dashTab, setDashTab] = useState<'companies' | 'facilities'>('companies');
   const [loading, setLoading] = useState(true);
+  const [workflowPeriod, setWorkflowPeriod] = useState(readPortalPeriod);
+  const workflowsByFacility = useFacilityComplianceWorkflow(workflowPeriod);
 
   useEffect(() => {
     async function loadData() {
@@ -491,6 +496,13 @@ export default function DashboardPage() {
               )}
             </div>
 
+            <label className="flex items-center gap-2 text-xs">
+              <span>Financial year</span>
+              <select value={workflowPeriod} onChange={(event) => setWorkflowPeriod(event.target.value)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900">
+                {PORTAL_PERIOD_OPTIONS.map((year) => <option key={year}>{year}</option>)}
+              </select>
+            </label>
             <Link
               href={selectedGroup ? `/clients/${selectedGroup._id}` : '/clients'}
               className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline shrink-0"
@@ -506,6 +518,9 @@ export default function DashboardPage() {
               <>
                 {groups.slice(0, 5).map((group) => {
                   const facCount = group.totalFacilitiesCount ?? (group.facilities?.length || 0);
+                  const collectingCount = group.facilities?.filter((facility) =>
+                    workflowsByFacility?.[facility.facilityId.toUpperCase()]?.some((row) => row.workflowStatus === 'DATA_COLLECTION')
+                  ).length || 0;
                   const fws = Array.isArray(group.enabledFrameworks) && group.enabledFrameworks.length > 0
                     ? group.enabledFrameworks
                     : ['RCO', 'PAT', 'CCTS'];
@@ -559,6 +574,7 @@ export default function DashboardPage() {
                         <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
                           {facCount} {facCount === 1 ? 'Operating Unit' : 'Operating Units'}
                         </span>
+                        {collectingCount > 0 && <span>{collectingCount} {collectingCount === 1 ? 'unit' : 'units'} in data collection</span>}
                       </div>
                     </div>
                   );
@@ -599,9 +615,8 @@ export default function DashboardPage() {
                       <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                         {facility.facilityId}
                       </span>
-                      <span>·</span>
-                      <span>Active BEE/CCTS Monitoring</span>
                     </div>
+                    {workflowsByFacility && <div className="mt-2"><FacilityWorkflowBadges rows={workflowsByFacility[facility.facilityId.toUpperCase()] || []} /></div>}
                   </div>
                 ))}
 

@@ -4,6 +4,8 @@ import { AssessmentModel, IAssessmentDocument } from '@/models/Assessment';
 import { ComplianceApplicabilityModel } from '@/models/ComplianceApplicability';
 import { getSessionFromRequest, isAuthorizedForFacility, authorizeRole } from '@/lib/auth';
 import { ComplianceOutcome, ComplianceType, WorkflowStatus, IMetricValue } from '@/types';
+import { loadComplianceWorkflow } from '@/lib/loadComplianceWorkflow';
+import { complianceScopeKey } from '@/lib/complianceWorkflow';
 
 export async function GET(request: NextRequest) {
   try {
@@ -39,25 +41,22 @@ export async function GET(request: NextRequest) {
 
     // Only surface assessments whose facility/framework/period is explicitly applicable.
     // This prevents legacy synthetic assessments from appearing in report lists.
-    const applicableRows = await ComplianceApplicabilityModel.find({ isApplicable: true })
-      .select('facilityId complianceType period')
+    const applicableRows = await ComplianceApplicabilityModel.find({
+      isApplicable: true,
+      facilityId: { $in: [...new Set(assessments.map((row) => row.facilityId.toUpperCase()))] },
+    })
+      .select('facilityId complianceType period workflowStatus')
       .lean();
-    const applicableKeys = new Set(applicableRows.map((row) =>
-      `${String(row.facilityId).toUpperCase()}|${row.complianceType}|${String(row.period).toLowerCase()}`
-    ));
-    const visibleAssessments = assessments.filter((assessment) => {
-      const facility = String(assessment.facilityId).toUpperCase();
-      const period = String(assessment.period).toLowerCase();
-      const exact = `${facility}|${assessment.complianceType}|${period}`;
-      const normalizedYear = period.match(/20\d{2}-\d{2}/)?.[0];
-      return applicableKeys.has(exact) || (!!normalizedYear && applicableKeys.has(`${facility}|${assessment.complianceType}|fy${normalizedYear}`));
-    });
+    const workflow = await loadComplianceWorkflow(applicableRows, assessments);
+    const visibleAssessments = assessments.filter((assessment) => workflow.has(complianceScopeKey(assessment)));
 
     // Client portal filter: only approved metrics and non-internal views
     const sanitized = visibleAssessments.map((assessment) => {
+      const workflowStatus = workflow.get(complianceScopeKey(assessment)) ?? assessment.workflowStatus;
       if (session && session.role === 'CLIENT') {
         return {
           ...assessment,
+          workflowStatus,
           _id: assessment._id.toString(),
           metrics: (assessment.metrics || []).filter((m: IMetricValue) => m.approvalStatus === 'APPROVED'),
           notes: undefined, // Strip internal notes
@@ -65,6 +64,7 @@ export async function GET(request: NextRequest) {
       }
       return {
         ...assessment,
+        workflowStatus,
         _id: assessment._id.toString(),
       };
     });
