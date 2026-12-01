@@ -2,6 +2,11 @@ import 'server-only';
 
 type DriveV3 = import('googleapis').drive_v3.Drive;
 
+export type DriveArchiveClient = {
+  drive: DriveV3;
+  authMode: 'oauth' | 'service-account';
+};
+
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 
 function apiCopyDisabled(): boolean {
@@ -76,4 +81,12 @@ export async function createDriveReadClient(): Promise<DriveV3 | null> {
 export async function createDriveWriteClient(): Promise<DriveV3 | null> {
   if (apiCopyDisabled()) return null;
   return createDriveReadClient();
+}
+
+export async function createDriveArchiveClient(): Promise<DriveArchiveClient | null> {
+  if (apiCopyDisabled()) return null;
+  const oauth = await createOAuthDriveClient();
+  if (oauth) return { drive: oauth, authMode: 'oauth' };
+  const serviceAccount = await createServiceAccountDriveClient();
+  return serviceAccount ? { drive: serviceAccount, authMode: 'service-account' } : null;
 }

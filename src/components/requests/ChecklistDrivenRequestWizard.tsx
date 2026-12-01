@@ -15,7 +15,6 @@ interface ChecklistDrivenRequestWizardProps {
   facilityId: string;
   facilityName?: string;
   period?: string;
-  initialFrameworks?: ComplianceType[];
   onSent?: () => void;
   onPeriodChange?: (period: string) => void;
 }
@@ -25,14 +24,6 @@ function applicabilityBadge(row: IFacilityApplicableRequirement) {
   if (row.applicability === 'NOT_APPLICABLE' || row.applicability === 'NOT_REQUIRED')
     return 'bg-slate-100 text-slate-600 border-slate-300';
   return 'bg-emerald-50 text-emerald-800 border-emerald-200';
-}
-
-function getRowCompliances(row: IFacilityApplicableRequirement): ComplianceType[] {
-  if (row.master.defaultCompliances && row.master.defaultCompliances.length > 0) {
-    return row.master.defaultCompliances;
-  }
-  const master = getMasterRequirement(row.master.itemKey);
-  return master?.defaultCompliances || [];
 }
 
 function financialYearMonthRange(period: string): { start: string; end: string } {
@@ -65,12 +56,20 @@ export function ChecklistDrivenRequestWizard({
   const [submitting, setSubmitting] = useState(false);
   const [requirements, setRequirements] = useState<IFacilityApplicableRequirement[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bundleTitle, setBundleTitle] = useState('');
+  const [customTitle, setCustomTitle] = useState<{
+    facilityId: string;
+    period: string;
+    value: string;
+  }>();
+  const defaultTitle = `Operational data request — ${facilityName || facilityId} (${period})`;
+  const bundleTitle = customTitle?.facilityId === facilityId && customTitle.period === period
+    ? customTitle.value
+    : defaultTitle;
   const [instructions, setInstructions] = useState('');
   const [purpose, setPurpose] = useState('Operational data collection per published client checklist.');
   const [dueDate, setDueDate] = useState('');
-  const [linkedCompliances, setLinkedCompliances] = useState<ComplianceType[]>([]);
-  const [applicabilityLoading, setApplicabilityLoading] = useState(false);
+  const [approvedFrameworks, setApprovedFrameworks] = useState<ComplianceType[]>([]);
+  const [framework, setFramework] = useState<ComplianceType | ''>('');
   const initialMonthRange = financialYearMonthRange(period);
   const [reportingPeriodStart, setReportingPeriodStart] = useState(initialMonthRange.start);
   const [reportingPeriodEnd, setReportingPeriodEnd] = useState(initialMonthRange.end);
@@ -93,18 +92,21 @@ export function ChecklistDrivenRequestWizard({
     setReportingPeriodEnd(range.end);
   }, [period]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
-    setApplicabilityLoading(true);
+    setFramework('');
+    setSelected(new Set());
     try {
       const [applicabilityResponse, checklistResponse] = await Promise.all([
         fetch(`/api/compliance-applicability?facilityId=${encodeURIComponent(facilityId)}`, {
           credentials: 'include',
           cache: 'no-store',
+          signal,
         }),
         fetch(`/api/facilities/${facilityId}/applicable-requirements?period=${encodeURIComponent(period)}${facilityName ? `&facilityName=${encodeURIComponent(facilityName)}` : ''}`, {
           credentials: 'include',
           cache: 'no-store',
+          signal,
         }),
       ]);
       const applicabilityJson = await applicabilityResponse.json();
@@ -119,48 +121,35 @@ export function ChecklistDrivenRequestWizard({
         )
         .map((row: { complianceType: ComplianceType }) => row.complianceType))] as ComplianceType[];
 
-      setLinkedCompliances(allowed);
-      const allRows = (checklistJson.data?.requirements || []) as IFacilityApplicableRequirement[];
-      const rows = allRows.filter((row) =>
-        getRowCompliances(row).some((framework) => allowed.includes(framework))
-      );
-      setRequirements(rows);
-
-      const preselect = rows
+      if (signal.aborted) return;
+      setApprovedFrameworks(allowed);
+      const rows = (checklistJson.data?.requirements || []) as IFacilityApplicableRequirement[];
+      const masterRows = rows.filter((row) => getMasterRequirement(row.master.itemKey));
+      setRequirements(masterRows);
+      setSelected(new Set(masterRows
         .filter((row) => row.requestable && !row.needsVerification)
-        .map((row) => row.master.itemKey);
-      setSelected(new Set(preselect));
-      setBundleTitle((prev) =>
-        prev.trim() ? prev : `Operational data request — ${facilityName || facilityId} (${period})`
-      );
+        .map((row) => row.master.itemKey)));
     } catch (err) {
-      setLinkedCompliances([]);
+      if (signal.aborted) return;
+      setApprovedFrameworks([]);
       setRequirements([]);
-      setSelected(new Set());
       notify.error(err instanceof Error ? err.message : 'Unable to load applicable requirements');
     } finally {
-      setApplicabilityLoading(false);
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [facilityId, facilityName, period]);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
-
-  const filteredRequirements = useMemo(() => {
-    if (linkedCompliances.length === 0) return [];
-    return requirements.filter((r) => {
-      const compliances = getRowCompliances(r);
-      return compliances.some((c) => linkedCompliances.includes(c));
-    });
-  }, [requirements, linkedCompliances]);
 
   const grouped = useMemo(() => {
     const map = masterRowsByCategory();
     return Object.entries(map)
       .map(([cat, masters]) => {
-        const rows = filteredRequirements.filter((r) => r.master.category === cat);
+        const rows = requirements.filter((r) => r.master.category === cat);
         return {
           categoryKey: cat,
           categoryLabel: masters[0] ? requirements.find((r) => r.master.category === cat)?.master.categoryLabel || cat : cat,
@@ -168,12 +157,12 @@ export function ChecklistDrivenRequestWizard({
         };
       })
       .filter((g) => g.rows.length > 0);
-  }, [filteredRequirements, requirements]);
+  }, [requirements]);
 
 
   const selectedItems = useMemo(() => {
-    return filteredRequirements.filter((r) => selected.has(r.master.itemKey));
-  }, [filteredRequirements, selected]);
+    return requirements.filter((r) => selected.has(r.master.itemKey));
+  }, [requirements, selected]);
 
   useEffect(() => {
     if (!showPreview) return;
@@ -188,7 +177,7 @@ export function ChecklistDrivenRequestWizard({
     setSelected((prev) => {
       const next = new Set(prev);
       for (const key of keys) {
-        const row = filteredRequirements.find((r) => r.master.itemKey === key);
+        const row = requirements.find((r) => r.master.itemKey === key);
         if (!row?.requestable || row.needsVerification) continue;
         if (on) next.add(key);
         else next.delete(key);
@@ -198,9 +187,9 @@ export function ChecklistDrivenRequestWizard({
   };
 
   const submit = async (saveAsDraft: boolean) => {
-    const itemKeys = [...selected];
-    if (!linkedCompliances.length) {
-      notify.error('No Admin-approved frameworks are enabled for this facility and financial year.');
+    const itemKeys = selectedItems.map((row) => row.master.itemKey);
+    if (!framework) {
+      notify.error('Select an Admin-approved framework.');
       return;
     }
     if (!itemKeys.length) {
@@ -225,7 +214,7 @@ export function ChecklistDrivenRequestWizard({
           purpose,
           instructions,
           dueDate: dueDate || undefined,
-          linkedCompliances,
+          linkedCompliances: [framework],
           reportingPeriodStart,
           reportingPeriodEnd,
           selectedMonths,
@@ -237,7 +226,7 @@ export function ChecklistDrivenRequestWizard({
       if (!res.ok) throw new Error(json.error || 'Send failed');
       notify.success(json.message || 'Request saved');
       onSent?.();
-      if (!saveAsDraft) void load();
+      setFramework('');
     } catch (err) {
       notify.error(err instanceof Error ? err.message : 'Unable to send request');
     } finally {
@@ -374,7 +363,7 @@ export function ChecklistDrivenRequestWizard({
             size="small"
             fullWidth
             value={bundleTitle}
-            onChange={(e) => setBundleTitle(e.target.value)}
+            onChange={(e) => setCustomTitle({ facilityId, period, value: e.target.value })}
             placeholder="e.g. Operational data request"
             sx={muiFieldSx}
           />
@@ -392,13 +381,13 @@ export function ChecklistDrivenRequestWizard({
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-3 max-h-[28rem] overflow-y-auto pr-1">
-          {linkedCompliances.length === 0 ? (
+          {approvedFrameworks.length === 0 ? (
             <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-950/20 p-8 text-center text-xs text-amber-800 dark:text-amber-300">
               No Admin-approved framework is enabled for this facility and financial year. Ask Admin to configure it first.
             </div>
           ) : grouped.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center text-xs text-slate-500">
-              No applicable checklist requirements found for {linkedCompliances.join(', ')}.
+              No checklist requirements found for this facility and reporting year.
             </div>
           ) : (
             grouped.map((group) => {
@@ -420,7 +409,6 @@ export function ChecklistDrivenRequestWizard({
                     {group.rows.map((row) => {
                       const disabled = !row.requestable || row.needsVerification;
                       const checked = selected.has(row.master.itemKey);
-                      const compliances = getRowCompliances(row);
                       return (
                         <li key={row.master.itemKey} className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 text-xs bg-white dark:bg-slate-900/60 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                           <label className={`flex items-start gap-2.5 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}>
@@ -453,18 +441,6 @@ export function ChecklistDrivenRequestWizard({
                                 <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${applicabilityBadge(row)}`}>
                                   {row.needsVerification ? 'Needs verification' : row.applicability.replaceAll('_', ' ')}
                                 </span>
-                                {compliances.map((comp) => (
-                                  <span
-                                    key={comp}
-                                    className={`rounded px-1.5 py-0.2 text-[8px] font-mono font-bold border ${
-                                      linkedCompliances.includes(comp)
-                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800'
-                                        : 'bg-slate-100 text-slate-600 border-slate-300 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
-                                    }`}
-                                  >
-                                    {comp}
-                                  </span>
-                                ))}
                               </div>
                               <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">{row.master.requiredEvidence}</div>
                               {row.master.specialInstructions && (
@@ -525,17 +501,26 @@ export function ChecklistDrivenRequestWizard({
 
           <div>
             <span className="mb-1.5 block font-semibold text-slate-700 dark:text-slate-300">
-              Admin-approved frameworks
+              Request framework *
             </span>
             <div className="flex flex-wrap gap-2">
-              {applicabilityLoading ? (
-                <span className="text-xs text-slate-500">Loading facility compliance…</span>
-              ) : linkedCompliances.length ? (
-                linkedCompliances.map((framework) => (
-                  <span key={framework} className="inline-flex rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-                    {framework}
-                  </span>
-                ))
+              {approvedFrameworks.length ? (
+                <FormControl size="small" fullWidth>
+                  <Select
+                    value={framework}
+                    onChange={(e) => setFramework(e.target.value as ComplianceType | '')}
+                    displayEmpty
+                    disabled={submitting}
+                    inputProps={{ 'aria-label': 'Request framework' }}
+                    sx={muiSelectSx}
+                    MenuProps={muiMenuProps}
+                  >
+                    <MenuItem value="" disabled>Select a framework</MenuItem>
+                    {approvedFrameworks.map((option) => (
+                      <MenuItem key={option} value={option}>{option}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
               ) : (
                 <span className="text-xs text-amber-700">
                   No frameworks are enabled for this facility and financial year. Ask Admin to configure them first.
@@ -599,7 +584,7 @@ export function ChecklistDrivenRequestWizard({
                   </span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white truncate" title={bundleTitle}>
-                  {bundleTitle || `Operational data request — ${facilityName || facilityId}`}
+                  {bundleTitle || defaultTitle}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {facilityName || facilityId}
@@ -643,17 +628,16 @@ export function ChecklistDrivenRequestWizard({
 
               <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wide block mb-0.5">
-                  Linked Frameworks
+                  Request framework
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                  {linkedCompliances.map((c) => (
+                  {framework && (
                     <span
-                      key={c}
                       className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800"
                     >
-                      {c}
+                      {framework}
                     </span>
-                  ))}
+                  )}
                   <span className="text-slate-500 font-medium text-[11px] ml-1">
                     · {selectedItems.length} items
                   </span>
@@ -676,13 +660,10 @@ export function ChecklistDrivenRequestWizard({
                         <th className="p-2.5 font-bold">Category</th>
                         <th className="p-2.5 font-bold">Requirement Title</th>
                         <th className="p-2.5 font-bold">Required Evidence</th>
-                        <th className="p-2.5 font-bold text-center">Framework</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {selectedItems.map((item, idx) => {
-                        const itemComps = getRowCompliances(item).filter((c) => linkedCompliances.includes(c));
-                        return (
+                      {selectedItems.map((item, idx) => (
                           <tr
                             key={item.master.itemKey}
                             className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
@@ -704,25 +685,8 @@ export function ChecklistDrivenRequestWizard({
                             <td className="p-2.5 text-slate-600 dark:text-slate-300 text-[11px]">
                               {item.master.requiredEvidence || '—'}
                             </td>
-                            <td className="p-2.5 text-center whitespace-nowrap">
-                              <div className="flex flex-wrap items-center justify-center gap-1">
-                                {itemComps.length > 0 ? (
-                                  itemComps.map((c) => (
-                                    <span
-                                      key={c}
-                                      className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800"
-                                    >
-                                      {c}
-                                    </span>
-                                  ))
-                                ) : (
-                                  <span className="text-[10px] text-slate-400">—</span>
-                                )}
-                              </div>
-                            </td>
                           </tr>
-                        );
-                      })}
+                      ))}
                     </tbody>
                   </table>
                 </div>

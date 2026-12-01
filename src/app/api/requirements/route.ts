@@ -258,6 +258,9 @@ export async function POST(request: NextRequest) {
     }
     const requestedLinkedCompliances: ComplianceType[] =
       Array.isArray(body.linkedCompliances) ? body.linkedCompliances : [];
+    if (requestedLinkedCompliances.length !== 1) {
+      return NextResponse.json({ error: 'Select one request framework.' }, { status: 400 });
+    }
     if (requestedLinkedCompliances.some((c) => !['RCO', 'RPO', 'PAT', 'CCTS'].includes(c))) {
       return NextResponse.json({ error: 'Select valid compliance frameworks.' }, { status: 400 });
     }
@@ -325,11 +328,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Consultants receive the complete Admin-approved framework set. They
-      // cannot reduce or expand it by editing the browser payload.
-      const linkedCompliances: ComplianceType[] = requestedLinkedCompliances.length
-        ? requestedLinkedCompliances
-        : Array.from(allowedFrameworks) as ComplianceType[];
+      const linkedCompliances = requestedLinkedCompliances;
 
       const disallowedFrameworks = linkedCompliances.filter((framework) => !allowedFrameworks.has(framework));
       if (disallowedFrameworks.length) {

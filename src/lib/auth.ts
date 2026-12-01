@@ -31,54 +31,18 @@ export function verifyToken(token: string): IAuthUserSession | null {
 
 export function getSessionFromRequest(request: NextRequest): IAuthUserSession | null {
   const authHeader = request.headers.get('Authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.substring(7);
-    const session = verifyToken(token);
-    if (session) return session;
+
+  if (authHeader?.startsWith('Bearer ')) {
+    return verifyToken(authHeader.slice(7));
   }
 
-  const cookie = request.cookies.get('cc_auth_token');
-  if (cookie?.value) {
-    const session = verifyToken(cookie.value);
-    if (session) return session;
-    // Do not impersonate dev ADMIN when a stale/invalid cookie is present
+  const token = request.cookies.get('cc_auth_token')?.value;
+
+  if (!token) {
     return null;
   }
 
-  // Optional demo-role header for local role testing.
-  if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEMO_ROLE_HEADER === 'true') {
-    const demoRole = request.headers.get('X-Demo-Role') as UserRole | null;
-    const demoUser = request.headers.get('X-Demo-User-Id');
-
-    if (demoRole && ['ADMIN', 'CONSULTANT', 'CLIENT'].includes(demoRole)) {
-      return {
-        userId: demoUser || 'USR_DEMO',
-        name:
-          demoRole === 'ADMIN'
-            ? 'Saurabh (Admin)'
-            : demoRole === 'CONSULTANT'
-            ? 'Priya Sharma (Consultant & Compliance Lead)'
-            : 'Vikram Singh (Trident Client)',
-        email: `${demoRole.toLowerCase()}@carboncrunch.com`,
-        role: demoRole,
-        clientGroupId: demoRole === 'CLIENT' ? '66f000000000000000000001' : undefined,
-        authorizedFacilityIds: demoRole === 'CLIENT' ? ['TRIDENT_PAPER', 'TRIDENT_YARN'] : undefined,
-      };
-    }
-  }
-
-  // Local development runs as an ADMIN by default so the application can be
-  // explored and tested without repeatedly logging in. This never applies in production.
-  if (process.env.NODE_ENV === 'development') {
-    return {
-      userId: 'local-development-admin',
-      name: 'Local Development Admin',
-      email: 'local-admin@localhost',
-      role: 'ADMIN',
-    };
-  }
-
-  return null;
+  return verifyToken(token);
 }
 
 export function authorizeRole(session: IAuthUserSession | null, allowedRoles: UserRole[]): boolean {

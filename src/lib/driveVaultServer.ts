@@ -9,7 +9,7 @@ import {
   type VaultIngestInput,
   type VaultIngestResult,
 } from '@/lib/driveVaultShared';
-import { createDriveWriteClient, isDriveVaultSyncConfigured } from '@/lib/driveVaultAuth';
+import { createDriveWriteClient, isDriveVaultSyncConfigured, type DriveArchiveClient } from '@/lib/driveVaultAuth';
 import { saveLocalVaultUpload } from '@/lib/localVaultUpload';
 
 export { isDriveVaultSyncConfigured };
@@ -70,13 +70,14 @@ export async function uploadBytesToComplianceVault(args: {
   mimeType: string;
   buffer: Buffer;
   targetFolderId?: string;
+  archive?: DriveArchiveClient & { fileId: string; subfolder: string };
 }): Promise<VaultPlacementResult> {
-  const drive = await createDriveWriteClient();
+  const drive = args.archive?.drive ?? await createDriveWriteClient();
   if (!drive) {
     const allowLocal =
       process.env.NODE_ENV !== 'production' ||
       process.env.GDRIVE_ENABLE_LOCAL_VAULT_FALLBACK === 'true';
-    if (allowLocal && !isDriveVaultSyncConfigured()) {
+    if (!args.archive && allowLocal && !isDriveVaultSyncConfigured()) {
       return saveLocalVaultUpload(args);
     }
     throw new VaultPlacementError(
@@ -84,14 +85,41 @@ export async function uploadBytesToComplianceVault(args: {
     );
   }
 
-  const rootFolderId = process.env.GDRIVE_FOLDER_ID || GOOGLE_DRIVE_FOLDER_ID;
-  const sharedDriveId = process.env.GDRIVE_SHARED_DRIVE_ID;
-  const targetFolderId = args.targetFolderId || await ensureFolderPath(drive, rootFolderId, args.vaultFolderPath, sharedDriveId);
+  const rootFolderId = args.targetFolderId || process.env.GDRIVE_FOLDER_ID || GOOGLE_DRIVE_FOLDER_ID;
+  let sharedDriveId = process.env.GDRIVE_SHARED_DRIVE_ID;
+  if (args.archive) {
+    // Scope archive folder searches to the drive that owns the vault folder.
+    const root = await drive.files.get({
+      fileId: rootFolderId,
+      supportsAllDrives: true,
+      fields: 'driveId,mimeType,trashed,capabilities(canAddChildren)',
+    }).catch((error: unknown) => {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 403 || status === 404) {
+        throw new VaultPlacementError('The archive destination is inaccessible. Check the Drive folder mapping or GDRIVE_FOLDER_ID and grant the Drive account access.');
+      }
+      throw error;
+    });
+    if (root.data.trashed || root.data.mimeType !== 'application/vnd.google-apps.folder') {
+      throw new VaultPlacementError('The archive destination must be an active Google Drive folder.');
+    }
+    if (!root.data.driveId && args.archive.authMode === 'service-account') {
+      throw new VaultPlacementError('The configured vault folder is in My Drive. Connect the vault owner using Google OAuth, or select a folder inside a Google Workspace Shared drive.');
+    }
+    if (root.data.capabilities?.canAddChildren === false) {
+      throw new VaultPlacementError('The Drive account cannot create files in the vault folder. Grant it permission to add files and folders.');
+    }
+    sharedDriveId = root.data.driveId || undefined;
+  }
+  const folderPath = args.targetFolderId ? '' : args.vaultFolderPath;
+  const archivePath = args.archive ? [folderPath, args.archive.subfolder].filter(Boolean).join('/') : folderPath;
+  const targetFolderId = await ensureFolderPath(drive, rootFolderId, archivePath, sharedDriveId);
   const targetFolderUrl = `https://drive.google.com/drive/folders/${targetFolderId}`;
 
   const { Readable } = await import('stream');
   const createRes = await drive.files.create({
     requestBody: {
+      id: args.archive?.fileId,
       name: args.fileName,
       parents: [targetFolderId],
     },
@@ -101,6 +129,15 @@ export async function uploadBytesToComplianceVault(args: {
     },
     fields: 'id',
     supportsAllDrives: true,
+  }).catch(async (error: unknown) => {
+    if (!args.archive || (error as { response?: { status?: number } })?.response?.status !== 409) throw error;
+    const existing = await drive.files.get({
+      fileId: args.archive.fileId,
+      fields: 'id,parents,trashed',
+      supportsAllDrives: true,
+    });
+    if (existing.data.trashed || !existing.data.parents?.includes(targetFolderId)) throw error;
+    return existing;
   });
 
   const vaultFileId = createRes.data.id;
@@ -120,19 +157,14 @@ export function buildVaultContextFromRequirement(
   requirement: VaultIngestInput['requirement'],
   clientGroupCode?: string,
   clientGroupName?: string,
-  facilityName?: string,
   description?: string
 ): { vaultFolderPath: string; fileName: string; vaultCategory: ReturnType<typeof inferVaultCategory> } {
   const vaultCategory = inferVaultCategory(requirement, description || '');
   const vaultFolderPath = buildVaultFolderPath(
     {
-      sourceUrl: '',
-      description: description || '',
-      submittedBy: '',
       requirement,
       clientGroupCode,
       clientGroupName,
-      facilityName,
     },
     vaultCategory
   );

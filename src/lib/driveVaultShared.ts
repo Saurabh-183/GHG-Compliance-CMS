@@ -145,7 +145,12 @@ export function inferVaultCategory(
   return 'Other_Evidence';
 }
 
-export function buildVaultFolderPath(input: VaultIngestInput, vaultCategory: VaultDocumentCategory): string {
+export function buildVaultFolderPath(
+  input: Pick<VaultIngestInput, 'clientGroupCode' | 'clientGroupName'> & {
+    requirement: Pick<VaultRequirementContext, 'facilityId' | 'period'>;
+  },
+  vaultCategory: VaultDocumentCategory,
+): string {
   const group = (input.clientGroupCode || input.clientGroupName || 'CLIENT').replace(/\s+/g, '_').toUpperCase();
   const facility = input.requirement.facilityId.toUpperCase();
   const period = input.requirement.period.replace(/\s+/g, '_');

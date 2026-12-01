@@ -26,6 +26,7 @@ import { FacilityDataChecklistPanel } from '@/components/checklist/FacilityDataC
 import { DEFAULT_CHECKLIST_PERIOD } from '@/lib/facilityDataChecklistTemplate';
 import { RegulatoryMetricsPanel } from '@/components/regulatory/RegulatoryMetricsPanel';
 import { RegulatoryApprovedMetricsTable } from '@/components/regulatory/RegulatoryApprovedMetricsTable';
+import { ReportExcelRequests } from '@/components/regulatory/ReportExcelRequests';
 
 export default function AssessmentDetailPage() {
   const { theme } = useAuth();
@@ -421,6 +422,13 @@ export default function AssessmentDetailPage() {
           facilityId={assessment.facilityId}
         />
       )}
+
+      <ReportExcelRequests
+        assessmentId={assessment._id}
+        facilityId={assessment.facilityId}
+        framework={assessment.complianceType}
+        period={assessment.period}
+      />
 
       {/* Attach Final Verified Report Dialog */}
       <Dialog

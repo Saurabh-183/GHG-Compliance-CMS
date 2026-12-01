@@ -5,7 +5,6 @@ import { FacilityModel } from '@/models/Facility';
 import { ComplianceApplicabilityModel } from '@/models/ComplianceApplicability';
 import { normalizeFinancialYearPeriod, isRollingFinancialYear } from '@/lib/financialYears';
 import { createBulkChecklistRequirements } from '@/lib/bulkChecklistRequests';
-import { isRequestableApplicability } from '@/lib/dataRequirementMaster';
 import { getFacilityDataChecklist } from '@/lib/facilityDataChecklistStore';
 import { buildApplicableRequirementsList } from '@/lib/applicableRequirements';
 import { getMasterRequirement } from '@/lib/dataRequirementMaster';
@@ -85,24 +84,22 @@ export async function POST(request: NextRequest) {
     if (!allowedFrameworks.length) {
       return NextResponse.json({ error: `No frameworks are enabled for ${facilityId} in ${normalizedPeriod}. Ask an Admin to configure this facility first.` }, { status: 400 });
     }
+    const framework = Array.isArray(body.linkedCompliances) && body.linkedCompliances.length === 1
+      ? allowedFrameworks.find((allowed) => allowed === body.linkedCompliances?.[0])
+      : undefined;
+    if (!framework) {
+      return NextResponse.json({ error: 'Select one Admin-approved framework for this facility and financial year.' }, { status: 400 });
+    }
 
     const checklist = await getFacilityDataChecklist(facilityId, normalizedPeriod, facility.name);
     const applicable = buildApplicableRequirementsList(checklist);
     const byKey = new Map(applicable.map((row) => [row.master.itemKey, row]));
 
-  const blocked: string[] = [];
-  for (const key of body.itemKeys) {
-    const row = byKey.get(key);
-    if (!row) {
-      blocked.push(key);
-      continue;
-    }
-    const rowFrameworks = row.master.defaultCompliances || getMasterRequirement(key)?.defaultCompliances || [];
-    const matchesEnabledFramework = rowFrameworks.some((framework) => allowedFrameworks.includes(framework));
-    if (row.needsVerification || !isRequestableApplicability(row.applicability) || !matchesEnabledFramework) {
-      blocked.push(key);
-    }
-  }
+    const blocked = body.itemKeys.filter((key) => {
+      const row = byKey.get(key);
+      return !row?.requestable || row.needsVerification ||
+        !getMasterRequirement(key);
+    });
 
     if (!body.saveAsDraft && !body.dueDate?.trim()) {
       return NextResponse.json({ error: 'Client submission due date is required when sending data requests.' }, { status: 400 });
@@ -111,16 +108,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid due date.' }, { status: 400 });
     }
 
-    if (blocked.length > 0 && !body.saveAsDraft) {
-    return NextResponse.json(
-      {
-        error:
-          'Some selected items are not applicable or need admin verification before sending: ' + blocked.join(', '),
-        blocked,
-      },
-      { status: 400 }
-    );
-  }
+    if (blocked.length > 0) {
+      return NextResponse.json(
+        {
+          error: 'Some selected items are unavailable for this facility and year or need admin verification: ' + blocked.join(', '),
+          blocked,
+        },
+        { status: 400 }
+      );
+    }
 
     const result = await createBulkChecklistRequirements({
       facilityId,
@@ -131,7 +127,7 @@ export async function POST(request: NextRequest) {
       instructions: body.instructions,
       dueDate: body.dueDate,
       priority: body.priority,
-      linkedCompliances: allowedFrameworks,
+      framework,
       reportingPeriodStart: body.reportingPeriodStart,
       reportingPeriodEnd: body.reportingPeriodEnd,
       selectedMonths: body.selectedMonths,

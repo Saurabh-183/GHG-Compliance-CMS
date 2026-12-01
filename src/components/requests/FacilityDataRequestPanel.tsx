@@ -41,7 +41,6 @@ interface FacilityDataRequestPanelProps {
   facilityId: string;
   facilityName?: string;
   period?: string;
-  initialCompliances?: ComplianceType[];
   className?: string;
   onPeriodChange?: (period: string) => void;
   onSent?: () => void;
@@ -51,7 +50,6 @@ export function FacilityDataRequestPanel({
   facilityId: initialFacilityId,
   facilityName: initialFacilityName,
   period: defaultPeriod = getCurrentFinancialYear(),
-  initialCompliances,
   className = '',
   onPeriodChange,
   onSent,
@@ -144,9 +142,7 @@ export function FacilityDataRequestPanel({
   const [customCategory, setCustomCategory] = useState('');
   const [period, setPeriod] = useState(normalizeFinancialYearPeriod(defaultPeriod) || getCurrentFinancialYear());
   const [priority, setPriority] = useState<'LOW' | 'MEDIUM' | 'HIGH'>('MEDIUM');
-  const [linkedCompliances, setLinkedCompliances] = useState<ComplianceType[]>(
-    initialCompliances ? [...initialCompliances] : []
-  );
+  const [framework, setFramework] = useState<ComplianceType | ''>('');
   const [applicableFrameworks, setApplicableFrameworks] = useState<ComplianceType[]>([]);
   const [applicabilityLoading, setApplicabilityLoading] = useState(false);
 
@@ -187,9 +183,7 @@ export function FacilityDataRequestPanel({
   const checklistByCategory = useMemo(() => {
     const map = new Map<string, IFacilityApplicableRequirement[]>();
     for (const row of checklistRows) {
-      if (row.master.category === 'ELECTRICITY_POWER') continue;
       const label = row.master.categoryLabel;
-      if (/electricity|cea/i.test(label) || /electricity|cea/i.test(row.master.name)) continue;
       if (!map.has(label)) map.set(label, []);
       map.get(label)!.push(row);
     }
@@ -272,9 +266,10 @@ export function FacilityDataRequestPanel({
     let cancelled = false;
 
     async function loadApplicableFrameworks() {
+      setApplicableFrameworks([]);
+      setFramework('');
       if (!facilityId || !period) {
-        setApplicableFrameworks([]);
-        setLinkedCompliances([]);
+        setApplicabilityLoading(false);
         return;
       }
 
@@ -290,24 +285,19 @@ export function FacilityDataRequestPanel({
         }
 
         const normalizedPeriod = /^FY/i.test(period) ? period.toUpperCase() : `FY${period}`;
-        const allowed: ComplianceType[] = (json.data || [])
+        const allowed = [...new Set<ComplianceType>((json.data || [])
           .filter(
             (row: { period: string; isApplicable: boolean }) =>
               row.isApplicable && normalizeFinancialYearPeriod(row.period) === normalizedPeriod
           )
-          .map((row: { complianceType: ComplianceType }) => row.complianceType);
+          .map((row: { complianceType: ComplianceType }) => row.complianceType))];
 
         if (!cancelled) {
           setApplicableFrameworks(allowed);
-          const requestedContext = initialCompliances?.length
-            ? initialCompliances.filter((framework) => allowed.includes(framework))
-            : allowed;
-          setLinkedCompliances(requestedContext);
         }
       } catch (error) {
         if (!cancelled) {
           setApplicableFrameworks([]);
-          setLinkedCompliances([]);
           notify.error(
             error instanceof Error ? error.message : 'Unable to load compliance settings.'
           );
@@ -321,7 +311,7 @@ export function FacilityDataRequestPanel({
     return () => {
       cancelled = true;
     };
-  }, [facilityId, period, initialCompliances]);
+  }, [facilityId, period]);
 
   useEffect(() => {
     setFacilityId(initialFacilityId);
@@ -450,10 +440,6 @@ export function FacilityDataRequestPanel({
       notify.error('Select reporting months for monthly frequency.');
       return false;
     }
-    if (!linkedCompliances.length) {
-      notify.error('Select at least one linked framework.');
-      return false;
-    }
     if (!dueDate.trim()) {
       notify.error('Client submission due date is required.');
       return false;
@@ -468,7 +454,7 @@ export function FacilityDataRequestPanel({
     description: instructions.trim(),
     submissionInstructions: instructions.trim(),
     category: 'COMPLIANCE_SPECIFIC' as const,
-    linkedCompliances,
+    linkedCompliances: framework ? [framework] : [],
     dueDate: dueDate || undefined,
     reportingFrequency,
     reportingPeriodStart: reportingPeriodStart || undefined,
@@ -490,6 +476,10 @@ export function FacilityDataRequestPanel({
   });
 
   const submit = async (saveAsDraft: boolean) => {
+    if (!framework || applicabilityLoading) {
+      notify.error('Select an Admin-approved framework.');
+      return;
+    }
     if (!saveAsDraft && !validateClient()) return;
     if (saveAsDraft && !title.trim() && !fields.length) {
       notify.error('Add a title or at least one field before saving draft.');
@@ -514,6 +504,7 @@ export function FacilityDataRequestPanel({
       }
 
       setTitle('');
+      setFramework('');
       setDataCategory('');
       setCustomCategory('');
       setSelectedChecklistKey('');
@@ -818,22 +809,32 @@ export function FacilityDataRequestPanel({
               <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border px-3 py-2 dark:bg-slate-950" />
             </label>
             <div className="space-y-1">
-              <span className="font-bold text-slate-600 dark:text-slate-400 uppercase text-[10px]">Linked frameworks</span>
+              <span className="font-bold text-slate-600 dark:text-slate-400 uppercase text-[10px]">Request framework *</span>
               <div className="flex flex-wrap gap-2">
                 {applicabilityLoading ? (
                   <span className="text-[10px] text-slate-500">Loading Admin-approved frameworks…</span>
-                ) : linkedCompliances.length === 0 ? (
+                ) : applicableFrameworks.length === 0 ? (
                   <span className="text-[10px] text-amber-600">
                     No compliance framework is configured for this facility and financial year. Ask the Admin to configure it first.
                   </span>
-                ) : linkedCompliances.map((framework) => (
-                  <span
-                    key={framework}
-                    className="px-2 py-1 rounded-md text-[10px] font-mono font-bold border border-emerald-300 bg-emerald-50 text-emerald-800"
-                  >
-                    {framework}
-                  </span>
-                ))}
+                ) : (
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      value={framework}
+                      onChange={(e) => setFramework(e.target.value as ComplianceType | '')}
+                      displayEmpty
+                      disabled={submitting}
+                      inputProps={{ 'aria-label': 'Request framework' }}
+                      sx={muiSelectSx}
+                      MenuProps={muiMenuProps}
+                    >
+                      <MenuItem value="" disabled>Select a framework</MenuItem>
+                      {applicableFrameworks.map((option) => (
+                        <MenuItem key={option} value={option}>{option}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                )}
               </div>
             </div>
             <div className="space-y-1">
