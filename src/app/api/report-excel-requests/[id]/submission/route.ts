@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import { getSessionFromRequest, isAuthorizedForFacility } from '@/lib/auth';
 import { ReportExcelRequestModel } from '@/models/ReportExcelRequest';
-import { uploadBytesToComplianceVault } from '@/lib/driveVaultServer';
+import { deleteStagedReportWorkbook, stageReportWorkbook } from '@/lib/reportExcelStorage';
 import { validateExcelWorkbook } from '@/lib/reportExcelTemplates';
 import { Notification } from '@/models/Notification';
 
@@ -17,7 +17,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const record = await ReportExcelRequestModel.findById(id);
     if (!record) return NextResponse.json({ error: 'Excel request not found.' }, { status: 404 });
     if (!isAuthorizedForFacility(session, record.facilityId)) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
-    if (record.status === 'APPROVED') return NextResponse.json({ error: 'This Excel request is already approved and locked.' }, { status: 409 });
+    if (record.status !== 'AWAITING_CLIENT' && record.status !== 'CHANGES_REQUESTED') {
+      return NextResponse.json({ error: 'This Excel request is not accepting a submission.' }, { status: 409 });
+    }
     const form = await request.formData();
     const file = form.get('file');
     const comment = String(form.get('comment') || '').trim();
@@ -30,37 +32,33 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const fileName = `v${record.currentVersion + 1}_${safe(file.name)}`;
-    const folderPath = [
-      safe(record.companyName), safe(`${record.facilityId} - ${record.facilityName}`), safe(record.period),
-      safe(record.reportTitle), 'Excel',
-    ].join('/');
-    const uploaded = await uploadBytesToComplianceVault({
-      vaultFolderPath: folderPath, fileName,
-      mimeType: file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      buffer,
-    });
+    const stagedFileId = await stageReportWorkbook(fileName, buffer);
 
     const nextVersion = record.currentVersion + 1;
     const updated = await ReportExcelRequestModel.findOneAndUpdate(
       { _id: id, status: { $in: ['AWAITING_CLIENT', 'CHANGES_REQUESTED'] }, currentVersion: record.currentVersion },
       {
-        $set: { status: 'SUBMITTED', currentVersion: nextVersion, rejectionReason: undefined, clientUserId: session.userId },
+        $set: { status: 'SUBMITTED', currentVersion: nextVersion, clientUserId: session.userId },
+        $unset: { rejectionReason: 1 },
         $push: { versions: {
-          version: nextVersion, kind: 'CLIENT_SUBMISSION', fileName, fileUrl: uploaded.vaultUrl,
-          fileId: uploaded.vaultFileId, folderUrl: uploaded.vaultFolderUrl,
+          version: nextVersion, kind: 'CLIENT_SUBMISSION', fileName, stagedFileId,
+          fileUrl: `/api/report-excel-requests/${id}/workbook/${nextVersion}`,
           uploadedBy: session.userId, uploadedByName: session.name, uploadedAt: new Date(), comment,
         } },
       },
       { new: true, runValidators: true },
     );
-    if (!updated) return NextResponse.json({ error: 'This request changed while you were submitting. Refresh and try again.' }, { status: 409 });
+    if (!updated) {
+      await deleteStagedReportWorkbook(stagedFileId);
+      return NextResponse.json({ error: 'This request changed while you were submitting. Refresh and try again.' }, { status: 409 });
+    }
 
     await Notification.create({
       recipientRole: 'CONSULTANT', recipientUserId: record.createdBy, senderRole: 'CLIENT', senderName: session.name,
       type: 'REGULATORY_SUBMITTED', title: 'Excel workbook submitted',
       message: `${session.name} submitted version ${nextVersion} for "${record.title}" — ${record.reportTitle}.`,
       facilityId: record.facilityId, linkUrl: `/assessments/${encodeURIComponent(record.assessmentId)}`, isRead: false,
-    });
+    }).catch((error: unknown) => console.error('Excel submission notification failed:', error));
     return NextResponse.json({ success: true, data: updated, message: 'Completed Excel workbook submitted for consultant review.' });
   } catch (error) {
     console.error('Client Excel submission failed:', error);

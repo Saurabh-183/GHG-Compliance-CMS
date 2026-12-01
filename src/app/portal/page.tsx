@@ -4,15 +4,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { watchClientDirectory } from '@/lib/watchClientDirectory';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
-import { ExcelImportModal } from '@/components/compliance/ExcelImportModal';
 import {
   Building2,
   FileSpreadsheet,
   AlertTriangle,
-  Folder,
   ArrowRight,
-  ExternalLink,
-  Download,
   TrendingUp,
   CheckCheck,
   CalendarRange,
@@ -32,10 +28,6 @@ import { useFacilityComplianceWorkflow } from '@/hooks/useFacilityComplianceWork
 import { IDataRequirement, IFacility, IClarification, ComplianceType } from '@/types';
 import { CarbonCrunchLoader } from '@/components/common/CarbonCrunchLoader';
 import { computePortalDataRequestPercentages } from '@/lib/requestStats';
-import {
-  type ClientSubmittedDriveFileCard,
-  listClientSubmittedDriveFiles,
-} from '@/lib/clientMonthlyEvidenceRows';
 import {
   buildPortalScopeQuery,
   dedupeFacilitiesById,
@@ -62,12 +54,10 @@ export default function ClientPortalDashboard() {
     enabledFrameworks?: ComplianceType[];
   } | null>(null);
   const [portalAlerts, setPortalAlerts] = useState<DeadlineAlertItem[]>([]);
-  const [submissionFiles, setSubmissionFiles] = useState<ClientSubmittedDriveFileCard[]>([]);
   const [requestProgress, setRequestProgress] = useState(
     computePortalDataRequestPercentages([])
   );
   const [loading, setLoading] = useState(true);
-  const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
   const [selectedFacilityId, setSelectedFacilityId] = useState(() => {
     if (typeof window === 'undefined') return '';
     return sessionStorage.getItem('portalSelectedFacilityId') || '';
@@ -110,12 +100,10 @@ export default function ClientPortalDashboard() {
             r.isApplicable !== false
         );
         setRequestProgress(computePortalDataRequestPercentages(scoped));
-        setSubmissionFiles(listClientSubmittedDriveFiles(scoped));
         const directAlerts = extractPortalDeadlineAlerts(scoped);
         setPortalAlerts(directAlerts);
       } else {
         setRequestProgress(computePortalDataRequestPercentages([]));
-        setSubmissionFiles([]);
         setPortalAlerts([]);
       }
     } catch (e) {
@@ -199,7 +187,6 @@ export default function ClientPortalDashboard() {
     auditedCount,
     total: requestTotal,
   } = requestProgress;
-  const primaryFacilityId = selectedFacilityId || facilities[0]?.facilityId || 'TRIDENT_PAPER';
   const clientOrgName = formatClientGroupDisplayName({
     clientGroupName:
       pickClientGroupNameFromFacilities(facilities) || currentUser?.clientGroupName,
@@ -233,14 +220,6 @@ export default function ClientPortalDashboard() {
               <FileSpreadsheet className="w-3.5 h-3.5 text-white !text-white" style={{ stroke: '#FFFFFF', color: '#FFFFFF' }} />
               <span className="text-white !text-white font-semibold" style={{ color: '#FFFFFF' }}>Regulatory Requests</span>
             </Link>
-            <button
-              onClick={() => setIsExcelModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-sm transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Compliance Excel Templates</span>
-            </button>
-
           </div>
         </div>
 
@@ -521,76 +500,6 @@ export default function ClientPortalDashboard() {
           </div>
         )}
       </div>
-
-      {submissionFiles.length > 0 && (
-        <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-6 shadow-xl space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Folder className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                Submitted evidence across your units ({submissionFiles.length})
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Documents submitted through this portal for {selectedPeriod}. Click a card to open the file.
-              </p>
-            </div>
-            <Link
-              href={`/portal/requests${buildPortalScopeQuery(selectedFacilityId, selectedPeriod)}`}
-              className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold rounded-md text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors self-start sm:self-center"
-            >
-              <span>Data Requests</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-            {submissionFiles.map((f) => (
-              <a
-                key={f.id}
-                href={f.url}
-                className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/70 hover:border-emerald-500/50 transition-all flex flex-col justify-between gap-3 text-xs cursor-pointer"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 truncate max-w-[55%]">
-                      {f.category.replace(/_/g, ' ')}
-                    </span>
-                    {f.month && (
-                      <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold shrink-0">
-                        {f.month}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate" title={f.name}>
-                    {f.name}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2" title={f.requestTitle}>
-                    {f.requestTitle}
-                    {f.requestId ? ` · ${f.requestId}` : ''}
-                  </p>
-                </div>
-
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs gap-2">
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {f.submittedBy || 'Client upload'}
-                  </span>
-                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold inline-flex items-center gap-1 text-[11px] shrink-0">
-                    <span>Open file</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </span>
-                </div>
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Standardized Excel Import & Templates Modal */}
-      <ExcelImportModal
-        isOpen={isExcelModalOpen}
-        onClose={() => setIsExcelModalOpen(false)}
-        facilityId={primaryFacilityId}
-      />
     </div>
   );
 }

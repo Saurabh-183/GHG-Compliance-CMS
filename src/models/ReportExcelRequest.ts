@@ -20,13 +20,17 @@ export interface IReportExcelRequest extends Document {
   clientUserId?: string;
   dueDate?: Date;
   currentVersion: number;
+  approvalLeaseUntil?: Date;
   versions: Array<{
     version: number;
     kind: 'CONSULTANT_TEMPLATE' | 'CLIENT_SUBMISSION';
     fileName: string;
     fileUrl: string;
     fileId?: string;
-    folderUrl: string;
+    folderUrl?: string;
+    stagedFileId?: string;
+    archiveFileId?: string;
+    archiveAuthMode?: 'oauth' | 'service-account';
     uploadedBy: string;
     uploadedByName: string;
     uploadedAt: Date;
@@ -52,7 +56,10 @@ const VersionSchema = new Schema({
   fileName: { type: String, required: true },
   fileUrl: { type: String, required: true },
   fileId: String,
-  folderUrl: { type: String, required: true },
+  folderUrl: String,
+  stagedFileId: String,
+  archiveFileId: String,
+  archiveAuthMode: { type: String, enum: ['oauth', 'service-account'] },
   uploadedBy: { type: String, required: true },
   uploadedByName: { type: String, required: true },
   uploadedAt: { type: Date, default: Date.now },
@@ -85,6 +92,7 @@ const ReportExcelRequestSchema = new Schema<IReportExcelRequest>({
   clientUserId: String,
   dueDate: Date,
   currentVersion: { type: Number, default: 1 },
+  approvalLeaseUntil: Date,
   versions: { type: [VersionSchema], default: [] },
   reviewHistory: { type: [ReviewSchema], default: [] },
   rejectionReason: String,

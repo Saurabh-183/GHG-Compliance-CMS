@@ -62,7 +62,6 @@ export const Navbar: React.FC = () => {
         { label: 'Data Requests', shortLabel: 'Requests', href: `/portal/requests${portalScopeQs}`, icon: FileSpreadsheet },
         { label: 'Regulatory Sheets', shortLabel: 'Regulatory', href: '/portal/regulatory', icon: FileSpreadsheet },
         { label: 'Approved History', shortLabel: 'History', href: '/portal/history', icon: CheckCircle2 },
-        { label: 'Drive Documents', shortLabel: 'Drive Vaults', href: `/drive-explorer${portalScopeQs}`, icon: HardDrive },
       ];
     }
 

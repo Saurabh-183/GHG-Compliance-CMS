@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 
 type ExcelVersion = {
   version: number; kind: string; fileName: string; fileUrl: string;
+  stagedFileId?: string; folderUrl?: string;
   uploadedByName: string; uploadedAt: string; comment?: string;
 };
 type ExcelRequest = {
@@ -16,12 +17,18 @@ type ExcelRequest = {
   versions: ExcelVersion[]; createdByName: string; createdAt: string;
 };
 
-const statusText: Record<ExcelRequest['status'], string> = {
-  AWAITING_CLIENT: 'Awaiting client',
-  SUBMITTED: 'Submitted for review',
-  CHANGES_REQUESTED: 'Changes requested',
-  APPROVED: 'Approved',
+const statusText: Record<ExcelRequest['status'], { consultant: string; client: string }> = {
+  AWAITING_CLIENT: { consultant: 'Request sent to client', client: 'Workbook submission required' },
+  SUBMITTED: { consultant: 'Client submitted · Review required', client: 'Submitted · Awaiting consultant review' },
+  CHANGES_REQUESTED: { consultant: 'Returned · Awaiting resubmission', client: 'Changes requested · Resubmit workbook' },
+  APPROVED: { consultant: 'Approved', client: 'Approved' },
 };
+
+function workbookUrl(requestId: string, version: ExcelVersion) {
+  return version.stagedFileId
+    ? `/api/report-excel-requests/${requestId}/workbook/${version.version}`
+    : version.fileUrl;
+}
 
 export function ReportExcelRequests({ assessmentId, facilityId, framework, period }: {
   assessmentId: string; facilityId: string; framework: string; period: string;
@@ -123,7 +130,7 @@ export function ReportExcelRequests({ assessmentId, facilityId, framework, perio
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white"><FileSpreadsheet className="h-5 w-5 text-emerald-600" /> Report Excel Requests</h2>
-          <p className="mt-1 text-xs text-slate-500">Company → facility → {framework} → {period} → report → Excel versions</p>
+          <p className="mt-1 text-xs text-slate-500">{framework} · {period} · Approved workbooks are saved in the {framework} folder under the client submissions destination.</p>
         </div>
         <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{rows.length} request{rows.length === 1 ? '' : 's'}</span>
       </header>
@@ -163,14 +170,20 @@ export function ReportExcelRequests({ assessmentId, facilityId, framework, perio
         const latest = row.versions?.[row.versions.length - 1];
         const canClientSubmit = role === 'CLIENT' && ['AWAITING_CLIENT', 'CHANGES_REQUESTED'].includes(row.status);
         const canConsultantReview = role === 'CONSULTANT' && row.status === 'SUBMITTED';
+        const downloadLabel = canClientSubmit
+          ? row.status === 'CHANGES_REQUESTED' ? 'Download workbook to revise' : 'Download Excel to fill'
+          : latest?.kind === 'CONSULTANT_TEMPLATE' ? 'Download sent template' : 'Download submitted workbook';
         return <article key={row._id} className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h3 className="text-sm font-bold text-slate-900 dark:text-white">{row.title}</h3><p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{row.reportTitle}</p><p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{row.description}</p></div>
-            <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${row.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : row.status === 'CHANGES_REQUESTED' ? 'bg-rose-100 text-rose-800' : row.status === 'SUBMITTED' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>{statusText[row.status]}</span>
+            <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${row.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : row.status === 'CHANGES_REQUESTED' ? 'bg-rose-100 text-rose-800' : row.status === 'SUBMITTED' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>{statusText[row.status][role === 'CLIENT' ? 'client' : 'consultant']}</span>
           </div>
           {row.rejectionReason && <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200"><strong>Rejection reason:</strong> {row.rejectionReason}</div>}
           <div className="flex flex-wrap items-center gap-3 text-xs">
-            {latest && <a href={latest.fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"><Download size={14} /> {row.status === 'AWAITING_CLIENT' || row.status === 'CHANGES_REQUESTED' ? 'Download Excel to fill' : 'Open latest workbook'}</a>}
+            {latest && <a href={workbookUrl(row._id, latest)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"><Download size={14} /> {downloadLabel}</a>}
+            {role === 'CONSULTANT' && row.status === 'APPROVED' && latest?.folderUrl && (
+              <a href={latest.folderUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400">Open Drive folder</a>
+            )}
             <span className="inline-flex items-center gap-1 text-slate-500"><Clock3 size={13} /> {row.currentVersion} version(s)</span>
           </div>
           {canClientSubmit && <div className="grid gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
@@ -183,11 +196,11 @@ export function ReportExcelRequests({ assessmentId, facilityId, framework, perio
           {canConsultantReview && <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
             <textarea value={reasons[row._id] || ''} onChange={(e) => setReasons((old) => ({ ...old, [row._id]: e.target.value }))} rows={2} placeholder="Rejection reason (required only when rejecting)" className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void review(row, 'APPROVE')} disabled={busy === row._id} className="inline-flex items-center gap-2 rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"><CheckCircle2 size={14} /> Approve</button>
+              <button type="button" onClick={() => void review(row, 'APPROVE')} disabled={busy === row._id} className="inline-flex items-center gap-2 rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"><CheckCircle2 size={14} /> Approve and save to Drive</button>
               <button type="button" onClick={() => void review(row, 'REJECT')} disabled={busy === row._id} className="inline-flex items-center gap-2 rounded-md border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:text-rose-300"><RotateCcw size={14} /> Reject / return</button>
             </div>
           </div>}
-          <details className="border-t border-slate-100 pt-2 text-xs dark:border-slate-800"><summary className="cursor-pointer font-semibold text-slate-600 dark:text-slate-300">Version history</summary><ol className="mt-2 space-y-2">{row.versions.map((v) => <li key={`${v.version}-${v.fileName}`} className="flex flex-wrap items-center justify-between gap-2"><span>v{v.version} · {v.kind.replace('_', ' ')} · {v.uploadedByName} · {new Date(v.uploadedAt).toLocaleString()}</span><a href={v.fileUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400">Open</a></li>)}</ol></details>
+          <details className="border-t border-slate-100 pt-2 text-xs dark:border-slate-800"><summary className="cursor-pointer font-semibold text-slate-600 dark:text-slate-300">Version history</summary><ol className="mt-2 space-y-2">{row.versions.map((v) => <li key={`${v.version}-${v.fileName}`} className="flex flex-wrap items-center justify-between gap-2"><span>v{v.version} · {v.kind.replace('_', ' ')} · {v.uploadedByName} · {new Date(v.uploadedAt).toLocaleString()}</span><a href={workbookUrl(row._id, v)} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400">Open</a></li>)}</ol></details>
         </article>;
       })}
     </section>

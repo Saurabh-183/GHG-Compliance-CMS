@@ -8,7 +8,8 @@ import { FacilityModel } from '@/models/Facility';
 import { ClientGroupModel } from '@/models/ClientGroup';
 import { ComplianceApplicabilityModel } from '@/models/ComplianceApplicability';
 import { ReportExcelRequestModel, type IReportExcelRequest } from '@/models/ReportExcelRequest';
-import { uploadBytesToComplianceVault } from '@/lib/driveVaultServer';
+import { Types } from 'mongoose';
+import { deleteStagedReportWorkbook, stageReportWorkbook } from '@/lib/reportExcelStorage';
 import { validateExcelWorkbook } from '@/lib/reportExcelTemplates';
 import { Notification } from '@/models/Notification';
 import { UserModel } from '@/models/User';
@@ -100,7 +101,6 @@ export async function POST(request: NextRequest) {
     const file = form.get('file');
     let buffer: Buffer;
     let fileName: string;
-    let mimeType: string;
 
     if (templateType === 'CUSTOM') {
       if (!(file instanceof File) || !file.size) return NextResponse.json({ error: 'Upload the consultant Excel workbook.' }, { status: 400 });
@@ -111,7 +111,6 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: validationError instanceof Error ? validationError.message : 'Invalid Excel workbook.' }, { status: 400 });
       }
       fileName = file.name.replace(/[\\/:*?"<>|]/g, '_');
-      mimeType = file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     } else {
       const templateFiles = {
         TEMPLATE_1: 'REPORT_TEMPLATE_1.xlsx',
@@ -126,18 +125,12 @@ export async function POST(request: NextRequest) {
       }
       validateExcelWorkbook(buffer);
       fileName = `CarbonCrunch_${templateType}_${safeSegment(reportTitle)}_${safeSegment(assessment.period)}.xlsx`;
-      mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     }
 
-    const drivePath = [
-      safeSegment(companyName),
-      safeSegment(`${facility.facilityId} - ${facility.name}`),
-      safeSegment(assessment.period),
-      safeSegment(reportTitle),
-      'Excel',
-    ].join('/');
-    const uploaded = await uploadBytesToComplianceVault({ vaultFolderPath: drivePath, fileName, mimeType, buffer });
+    const requestId = new Types.ObjectId();
+    const stagedFileId = await stageReportWorkbook(fileName, buffer);
     const requestDoc = await ReportExcelRequestModel.create({
+      _id: requestId,
       assessmentId,
       facilityId: facility.facilityId,
       companyId: String(facility.clientGroupId),
@@ -155,10 +148,15 @@ export async function POST(request: NextRequest) {
       dueDate: dueDateRaw ? new Date(dueDateRaw) : undefined,
       currentVersion: 1,
       versions: [{
-        version: 1, kind: 'CONSULTANT_TEMPLATE', fileName, fileUrl: uploaded.vaultUrl,
-        fileId: uploaded.vaultFileId, folderUrl: uploaded.vaultFolderUrl,
+        version: 1, kind: 'CONSULTANT_TEMPLATE', fileName, stagedFileId,
+        fileUrl: `/api/report-excel-requests/${requestId}/workbook/1`,
         uploadedBy: session!.userId, uploadedByName: session!.name, uploadedAt: new Date(),
       }],
+    }).catch(async (error: unknown) => {
+      if (!(await ReportExcelRequestModel.exists({ _id: requestId }))) {
+        await deleteStagedReportWorkbook(stagedFileId);
+      }
+      throw error;
     });
 
     const notificationBase = {
