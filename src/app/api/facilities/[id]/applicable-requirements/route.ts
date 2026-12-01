@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest, isAuthorizedForFacility } from '@/lib/auth';
 import { connectToDatabase } from '@/lib/db';
 import { ComplianceApplicabilityModel } from '@/models/ComplianceApplicability';
-import { CHECKLIST_MASTER_VERSION, getMasterRequirement } from '@/lib/dataRequirementMaster';
+import { CHECKLIST_MASTER_VERSION } from '@/lib/dataRequirementMaster';
 import { normalizeFinancialYearPeriod } from '@/lib/financialYears';
 import { getFacilityDataChecklist } from '@/lib/facilityDataChecklistStore';
 import { DEFAULT_CHECKLIST_PERIOD } from '@/lib/facilityDataChecklistTemplate';
@@ -25,24 +25,19 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const checklist = await getFacilityDataChecklist(facilityId, period, facilityName);
     let items = buildApplicableRequirementsList(checklist);
 
-    // Consultants only receive checklist rows linked to frameworks that Admin
-    // enabled for this exact facility and financial year.
+    // A consultant needs an approved framework for this facility and year.
+    // Every approved framework uses the same facility checklist.
     if (session.role === 'CONSULTANT') {
       if (!normalizedPeriod) {
         return NextResponse.json({ error: 'Select a valid financial year.' }, { status: 400 });
       }
       await connectToDatabase();
-      const frameworkRows = await ComplianceApplicabilityModel.find({
+      const hasApprovedFramework = await ComplianceApplicabilityModel.exists({
         facilityId,
         period: { $in: [normalizedPeriod, normalizedPeriod.replace(/^FY/, '')] },
         isApplicable: true,
-      }).select('complianceType').lean();
-      const allowedFrameworks = new Set(frameworkRows.map((row) => row.complianceType));
-      items = items.filter((row) => {
-        const master = getMasterRequirement(row.master.itemKey);
-        const frameworks = row.master.defaultCompliances || master?.defaultCompliances || [];
-        return frameworks.some((framework) => allowedFrameworks.has(framework));
       });
+      if (!hasApprovedFramework) items = [];
     }
 
     const readiness = dataReadinessByCategory(items);
