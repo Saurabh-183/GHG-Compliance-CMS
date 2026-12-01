@@ -6,7 +6,6 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Select, MenuItem, FormControl } from '@mui/material';
 import { useAuth } from '@/context/AuthContext';
-import { watchClientDirectory } from '@/lib/watchClientDirectory';
 import { IDataRequirement, IFacilityComplianceMatrix, IComplianceApplicability } from '@/types';
 import { computePortalDataRequestPercentages } from '@/lib/requestStats';
 import {
@@ -15,13 +14,11 @@ import {
 } from '@/lib/clientMonthlyEvidenceRows';
 import { PORTAL_PERIOD_OPTIONS, readPortalPeriod, writePortalScope } from '@/lib/portalScope';
 import { ComplianceMatrixTable } from '@/components/compliance/ComplianceMatrixTable';
-import { ExcelImportModal } from '@/components/compliance/ExcelImportModal';
 import { DriveConnectionModal } from '@/components/common/DriveConnectionModal';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import {
   Building2,
   Calendar,
-  Upload,
   ArrowRight,
   ChevronRight,
   Folder,
@@ -106,7 +103,6 @@ export default function FacilityDashboardPage() {
   const [submissionFiles, setSubmissionFiles] = useState<ClientSubmittedDriveFileCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState(() => readPortalPeriod());
   const [requestProgress, setRequestProgress] = useState(
@@ -119,11 +115,9 @@ export default function FacilityDashboardPage() {
     isDriveConnected: true,
   });
 
-  const loadMatrix = async (background = false, signal?: AbortSignal) => {
-    if (!background) {
-      setLoading(true);
-      setLoadError(null);
-    }
+  const loadMatrix = async () => {
+    setLoading(true);
+    setLoadError(null);
 
     try {
       const reqParams = new URLSearchParams({
@@ -132,21 +126,19 @@ export default function FacilityDashboardPage() {
       });
       const [res, driveRes, reqRes, filesRes] = await Promise.all([
         fetch(`/api/facilities/${encodeURIComponent(facilityId)}/compliance-matrix`, {
-          cache: 'no-store', signal,
+          cache: 'no-store',
         }).catch(() => null),
-        background ? null : fetch(`/api/drive/connect?facilityId=${encodeURIComponent(facilityId)}`, {
-          cache: 'no-store', signal,
+        fetch(`/api/drive/connect?facilityId=${encodeURIComponent(facilityId)}`, {
+          cache: 'no-store',
         }).catch(() => null),
         fetch(`/api/requirements?${reqParams.toString()}`, {
           credentials: 'include',
           cache: 'no-store',
-          signal,
         }).catch(() => null),
-        background ? null : fetch(`/api/drive/files?facilityId=${encodeURIComponent(facilityId)}`, {
-          cache: 'no-store', signal,
+        fetch(`/api/drive/files?facilityId=${encodeURIComponent(facilityId)}`, {
+          cache: 'no-store',
         }).catch(() => null),
       ]);
-      if (signal?.aborted) return;
 
       if (!res) {
         throw new Error('Could not reach the facility compliance API. Check that the development server is running.');
@@ -180,7 +172,6 @@ export default function FacilityDashboardPage() {
       if (!json.data?.facility) {
         throw new Error(json.error || 'The API response did not include facility data.');
       }
-      if (signal?.aborted) return;
 
       setMatrixData(json.data);
       setRawApplicability(json.data.rawApplicability || []);
@@ -200,7 +191,6 @@ export default function FacilityDashboardPage() {
 
       if (reqRes?.ok) {
         const reqJson = (await reqRes.json()) as { data?: IDataRequirement[] };
-        if (signal?.aborted) return;
         const scoped = (reqJson.data || []).filter(
           (r) =>
             r.facilityId?.toUpperCase() === facilityId.toUpperCase() &&
@@ -210,12 +200,11 @@ export default function FacilityDashboardPage() {
         setRequestProgress(computePortalDataRequestPercentages(scoped));
         const periodFiles = listClientSubmittedDriveFiles(scoped);
         setSubmissionFiles(periodFiles);
-      } else if (!background) {
+      } else {
         setRequestProgress(computePortalDataRequestPercentages([]));
         setSubmissionFiles([]);
       }
 
-      if (background) return;
       setDriveFiles([]);
       setDriveFilesError(!filesRes?.ok);
       if (filesRes?.ok) {
@@ -225,7 +214,6 @@ export default function FacilityDashboardPage() {
         }
       }
     } catch (error) {
-      if (signal?.aborted || background) return;
       console.error('Error loading facility dashboard:', error);
       setMatrixData(null);
       setLoadError(
@@ -234,7 +222,7 @@ export default function FacilityDashboardPage() {
           : 'An unexpected error occurred while loading this facility.'
       );
     } finally {
-      if (!background && !signal?.aborted) setLoading(false);
+      setLoading(false);
     }
   };
 
@@ -243,17 +231,7 @@ export default function FacilityDashboardPage() {
   }, [facilityId, selectedPeriod]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let initial = true;
-    const stop = watchClientDirectory(async () => {
-      const background = !initial;
-      initial = false;
-      await loadMatrix(background, controller.signal);
-    });
-    return () => {
-      stop();
-      controller.abort();
-    };
+    loadMatrix();
   }, [facilityId, selectedPeriod]);
 
   if (loading) {
@@ -276,7 +254,7 @@ export default function FacilityDashboardPage() {
         <div className="mt-5 flex items-center justify-center gap-4">
           <button
             type="button"
-            onClick={() => void loadMatrix()}
+            onClick={loadMatrix}
             className="rounded-md bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
           >
             Try Again
@@ -440,15 +418,6 @@ export default function FacilityDashboardPage() {
             </FormControl>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              onClick={() => setIsImportModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-300 dark:border-slate-700 transition-colors shadow-2xs"
-            >
-              <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span>Import Excel / Templates</span>
-            </button>
-          </div>
         </div>
 
         {/* PRD Highlights: Data Given % & Data Matched % KPI Bar */}
@@ -629,13 +598,6 @@ export default function FacilityDashboardPage() {
         }}
       />
 
-      {/* Standardized Excel Import Modal */}
-      <ExcelImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        facilityId={facilityId}
-        onImportSuccess={() => loadMatrix()}
-      />
     </div>
   );
 }
