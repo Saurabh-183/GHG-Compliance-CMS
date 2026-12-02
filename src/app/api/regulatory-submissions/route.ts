@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
       const companyFacilityIds = await getClientFacilityIds(session.clientGroupId);
       allowedFacilityIds = [...new Set([...allowedFacilityIds, ...companyFacilityIds])];
     }
-    if (session.role === 'CLIENT') {
+    if (session.role !== 'ADMIN') {
       if (!allowedFacilityIds.length) return NextResponse.json({ success: true, data: [] });
       query.facilityId = { $in: allowedFacilityIds };
     }

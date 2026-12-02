@@ -6,7 +6,7 @@ import { DataRequirementModel } from '@/models/DataRequirement';
 import { getSessionFromRequest, isAuthorizedForFacility, authorizeRole } from '@/lib/auth';
 import { ComplianceType, ICalendarItem } from '@/types';
 import { buildComplianceCalendarView } from '@/lib/complianceCalendarView';
-import { applyCalendarDueDateExtension } from '@/lib/complianceCalendarSync';
+import { applyCalendarDueDateExtension, CalendarFacilityAccessError } from '@/lib/complianceCalendarSync';
 
 export async function GET(request: NextRequest) {
   const session = getSessionFromRequest(request);
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       query.facilityId = facilityId.toUpperCase();
-    } else if (session && session.role === 'CLIENT') {
+    } else if (session.role !== 'ADMIN') {
       query.facilityId = { $in: session.authorizedFacilityIds || [] };
     }
 
@@ -54,18 +54,8 @@ export async function GET(request: NextRequest) {
     };
     if (facilityId) {
       reqQuery.facilityId = facilityId.toUpperCase();
-    } else if (session.role === 'CLIENT' && session.authorizedFacilityIds?.length) {
-      reqQuery.facilityId = { $in: session.authorizedFacilityIds };
-    } else if (session.role === 'CONSULTANT') {
-      const assignedFacilities = await FacilityModel.find({ assignedConsultantId: session.userId })
-        .select('facilityId')
-        .lean();
-      const assignedIds = assignedFacilities.map((f) => f.facilityId);
-      if (assignedIds.length > 0) {
-        reqQuery.$or = [{ facilityId: { $in: assignedIds } }, { requestedBy: session.userId }];
-      } else {
-        reqQuery.requestedBy = session.userId;
-      }
+    } else if (session.role !== 'ADMIN') {
+      reqQuery.facilityId = { $in: session.authorizedFacilityIds || [] };
     }
 
     const [rawItems, requirements] = await Promise.all([
@@ -229,6 +219,7 @@ export async function PATCH(request: NextRequest) {
       newDate,
       reason: body.reason,
       notificationRef: body.notificationRef,
+      canAccessFacility: (facilityId) => isAuthorizedForFacility(session, facilityId),
     });
 
     try {
@@ -255,6 +246,7 @@ export async function PATCH(request: NextRequest) {
       data: result,
     });
   } catch (error) {
+    if (error instanceof CalendarFacilityAccessError) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const message = error instanceof Error ? error.message : 'Failed to extend deadline';
     if (message.toLowerCase().includes('not found')) {
       return NextResponse.json({ error: message }, { status: 404 });

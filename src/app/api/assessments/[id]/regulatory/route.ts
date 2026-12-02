@@ -260,7 +260,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     const { id } = await params;
     const ctx = await getAssessmentAndSession(request, id, true);
     if ('error' in ctx) return ctx.error;
-    if (!authorizeRole(ctx.session, ['ADMIN','CONSULTANT'])) return jsonError('Only consultants and admins can manage regulatory requests and reviews',403);
+    if (!authorizeRole(ctx.session, ['CONSULTANT'])) return jsonError('Only consultants can manage regulatory requests and reviews',403);
     const body = await request.json();
     const action = String(body.action || '');
     let submission = await RegulatorySubmissionModel.findOne({ assessmentId: ctx.assessment._id });
@@ -477,7 +477,6 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       submission.status = 'VERIFIED';
       submission.auditTrail.push({ ...auditBase, action, details: 'All eligible input fields verified' });
     } else if (action === 'APPROVE') {
-      if (!authorizeRole(ctx.session, ['ADMIN', 'CONSULTANT'])) return jsonError('Only a consultant or admin can approve the final regulatory report',403);
       if (submission.status !== 'VERIFIED') return jsonError('Verify the report before final approval',409);
       submission.status = 'APPROVED';
       submission.approvedAt = new Date();

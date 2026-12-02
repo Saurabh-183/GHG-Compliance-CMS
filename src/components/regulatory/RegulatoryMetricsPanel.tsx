@@ -38,7 +38,9 @@ export function RegulatoryMetricsPanel({ assessmentId, framework, period, facili
   const [evidenceNote, setEvidenceNote] = useState('');
 
   const template = getRegulatoryTemplate(templateId);
-  const isReviewer = currentRole === 'ADMIN' || currentRole === 'CONSULTANT';
+  const isAdmin = currentRole === 'ADMIN';
+  const isReviewer = currentRole === 'CONSULTANT';
+  const canViewReview = isAdmin || isReviewer;
   const isClient = currentRole === 'CLIENT';
   const computed = useMemo(() => ({...values, ...calculateRegulatoryValues(templateId, values)}), [templateId, values]);
 
@@ -249,7 +251,7 @@ export function RegulatoryMetricsPanel({ assessmentId, framework, period, facili
           <FormControl
             size="small"
             disabled={
-              isClient ||
+              !isReviewer ||
               (status !== 'DRAFT' && status !== 'RETURNED' && status !== 'NOT_REQUESTED')
             }
           >
@@ -415,7 +417,7 @@ export function RegulatoryMetricsPanel({ assessmentId, framework, period, facili
 
       {message && <div className="mx-5 mt-4 rounded-lg bg-slate-100 dark:bg-slate-800 px-4 py-3 text-xs text-slate-700 dark:text-slate-200">{message}</div>}
 
-      {isReviewer && status !== 'NOT_REQUESTED' && status !== 'REQUESTED' && (
+      {canViewReview && status !== 'NOT_REQUESTED' && status !== 'REQUESTED' && (
         <div className="mx-5 mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-3 text-xs">
           <span className="font-semibold text-slate-700 dark:text-slate-200">Verification progress</span>
           <span className="text-emerald-700 dark:text-emerald-400">Verified: {verifiedCount}/{reviewableFields.length}</span>
@@ -426,7 +428,8 @@ export function RegulatoryMetricsPanel({ assessmentId, framework, period, facili
 
       {isClient && status==='NOT_REQUESTED' && <div className="p-5 text-sm text-slate-600 dark:text-slate-300">No regulatory data request has been assigned to this facility yet. Your consultant will send the applicable summary sheet here.</div>}
       {isReviewer && status==='NOT_REQUESTED' && <div className="p-5 text-xs text-slate-500">Choose the applicable summary sheet above and send a data request to the client.</div>}
-      {isReviewer && status==='REQUESTED' && <div className="px-5 pt-4 text-xs text-indigo-700 dark:text-indigo-300">Waiting for the client to complete this requested summary sheet.</div>}
+      {isAdmin && status==='NOT_REQUESTED' && <div className="p-5 text-xs text-slate-500">No summary sheet has been requested for this assessment.</div>}
+      {canViewReview && status==='REQUESTED' && <div className="p-5 text-xs text-indigo-700 dark:text-indigo-300">Waiting for the client to complete this requested summary sheet.</div>}
       {isReviewer && status==='SUBMITTED' && (
         <div className="px-5 pt-4 flex gap-2">
           <button
@@ -451,7 +454,7 @@ export function RegulatoryMetricsPanel({ assessmentId, framework, period, facili
                   <th className="px-4 py-3 w-[34%]">Particulars</th>
                   <th className="px-3 py-3">Unit / Source reference</th>
                   {Array.from(new Set(section.fields.flatMap(field=>field.columns))).map(col=><th key={col} className="px-3 py-3">{templateId.startsWith('PAT_') && col === 'BASELINE' ? 'Average of Year 1 to Year 3' : (columnLabel[col] || col)}</th>)}
-                  {isReviewer && <th className="px-3 py-3">Review</th>}
+                  {canViewReview && <th className="px-3 py-3">Review</th>}
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {section.fields.map(field=>{
@@ -486,6 +489,10 @@ export function RegulatoryMetricsPanel({ assessmentId, framework, period, facili
                           )}
                         </td>;
                       })}
+                      {isAdmin && <td className="px-3 py-2 min-w-36 text-xs text-slate-600 dark:text-slate-300">
+                        {field.input === false ? 'Calculated' : reviewState?.status ? reviewState.status.replaceAll('_', ' ').toLowerCase() : 'Pending'}
+                        {reviewState?.comments && <div className="mt-1 max-w-40 text-[10px] text-slate-500">{reviewState.comments}</div>}
+                      </td>}
                       {isReviewer && <td className="px-3 py-2 min-w-36">
                         {field.input === false ? (
                           <span className="text-[10px] text-slate-400">Calculated</span>

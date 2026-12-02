@@ -127,6 +127,8 @@ export interface IRequestHistoryEntry {
 export type ReconciliationResult = 'MATCHED' | 'MISMATCH' | 'EVIDENCE_MISSING';
 
 export interface IClientGroup {
+  assignedConsultantId?: string;
+  assignedConsultantName?: string;
   _id: string;
   name: string;
   code: string;
@@ -500,6 +502,7 @@ export interface IComparisonRow {
 }
 
 export interface IAuthUserSession {
+  clientGroupIds?: string[];
   userId: string;
   name: string;
   email: string;
@@ -529,6 +532,7 @@ export interface IFacilityDataChecklistItem {
   status: DataChecklistItemStatus;
   applicability?: ChecklistApplicabilityStatus;
   importedApplicability?: ChecklistApplicabilityStatus;
+  applicabilityOverride?: boolean;
   masterRequirementId?: string;
   sourceColumnLabel?: string;
   categoryKey?: string;

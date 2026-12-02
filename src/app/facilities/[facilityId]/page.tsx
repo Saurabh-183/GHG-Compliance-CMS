@@ -329,7 +329,7 @@ export default function FacilityDashboardPage() {
 
           <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 pt-0.5">
             <span>
-              Assigned Lead: <strong className="text-slate-800 dark:text-white">Priya Sharma</strong> (Senior Energy & Carbon Compliance Lead)
+              Assigned Lead: <strong className="text-slate-800 dark:text-white">{facility.assignedConsultantName || 'Unassigned'}</strong>
             </span>
             <span>·</span>
             <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
@@ -476,6 +476,7 @@ export default function FacilityDashboardPage() {
         data={matrixData}
         canCreateAssessment={currentUser?.role === 'ADMIN' || currentUser?.role === 'CONSULTANT'}
       />
+
 
       {/* Client-Submitted Evidence Section */}
       <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-6 shadow-md space-y-4">

@@ -8,6 +8,7 @@ import type {
 import {
   DATA_REQUIREMENT_MASTER,
   MASTER_REQUIREMENT_CATEGORIES,
+  applicabilityToLegacyChecklistStatus,
   getMasterRequirement,
   isRequestableApplicability,
   legacyChecklistStatusToApplicability,
@@ -41,18 +42,16 @@ export function mergeChecklistItemsWithMaster(
 
   for (const row of DATA_REQUIREMENT_MASTER) {
     const existing = byKey.get(row.itemKey);
-    const legacy = existing?.status || 'NEEDS_VERIFICATION';
-    const applicability: ChecklistApplicabilityStatus =
-      existing?.applicability ||
-      legacyChecklistStatusToApplicability(legacy, existing?.notes);
+    const applicability = existing?.applicabilityOverride ? resolveApplicabilityForItem(existing) : 'APPLICABLE';
 
     merged.push({
       itemKey: row.itemKey,
       label: row.name,
       sortOrder: Number(row.requirementId.replace(/\D/g, '')) || merged.length + 1,
-      status: legacy,
+      status: applicabilityToLegacyChecklistStatus(applicability, existing?.status === 'RECEIVED'),
       applicability,
-      importedApplicability: existing?.importedApplicability ?? applicability,
+      applicabilityOverride: existing?.applicabilityOverride,
+      importedApplicability: existing?.importedApplicability ?? existing?.applicability ?? applicability,
       masterRequirementId: row.requirementId,
       sourceColumnLabel: row.sourceColumnLabel,
       categoryKey: row.category,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getConsultantScope } from '@/lib/consultantAssignments';
 import { connectToDatabase, isMongoObjectId, isMongoUnavailableError } from '@/lib/db';
 import { ClientGroupModel } from '@/models/ClientGroup';
 import { getSessionFromRequest } from '@/lib/auth';
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
         clientGroupId,
         clientGroupCode,
       });
+      const consultantScope = user.role === 'CONSULTANT' ? await getConsultantScope(String(user._id)) : undefined;
       return NextResponse.json({
         authenticated: true,
         user: {
@@ -61,8 +63,8 @@ export async function GET(request: NextRequest) {
           avatarUrl: user.avatarUrl,
           clientGroupId,
           clientGroupName: clientGroupDisplayName,
-          clientGroupIds: (user.clientGroupIds || []).map((id) => id.toString()),
-          authorizedFacilityIds: user.authorizedFacilityIds,
+          clientGroupIds: consultantScope?.clientGroupIds ?? (user.clientGroupIds || []).map((id) => id.toString()),
+          authorizedFacilityIds: consultantScope?.authorizedFacilityIds ?? user.authorizedFacilityIds,
         },
       });
     }

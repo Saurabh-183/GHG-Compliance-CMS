@@ -6,6 +6,7 @@ import { getSessionFromRequest, authorizeRole } from '@/lib/auth';
 import { UserModel } from '@/models/User';
 import { FacilityModel } from '@/models/Facility';
 import { ClientGroupModel } from '@/models/ClientGroup';
+import { findAssignableConsultant, getConsultantScope } from '@/lib/consultantAssignments';
 import { Notification } from '@/models/Notification';
 import { getClientFacilityIdsByGroup } from '@/lib/clientFacilityAccess';
 
@@ -19,16 +20,17 @@ export async function GET(request: NextRequest) {
       user.role === 'CLIENT' && user.clientGroupId ? [String(user.clientGroupId)] : []
     ))];
     const clientFacilityIds = await getClientFacilityIdsByGroup(clientGroupIds);
+    const consultantScopes = new Map(await Promise.all(users.filter((user) => user.role === 'CONSULTANT').map(async (user) => [String(user._id), await getConsultantScope(String(user._id))] as const)));
     return NextResponse.json({
       success: true,
       data: users.map((u) => ({
         ...u,
         _id: u._id.toString(),
         clientGroupId: u.clientGroupId?.toString(),
-        clientGroupIds: (u.clientGroupIds || []).map((id) => id.toString()),
+        clientGroupIds: consultantScopes.get(String(u._id))?.clientGroupIds ?? [],
         authorizedFacilityIds: u.role === 'CLIENT'
           ? clientFacilityIds.get(String(u.clientGroupId)) ?? []
-          : u.authorizedFacilityIds,
+          : consultantScopes.get(String(u._id))?.authorizedFacilityIds ?? u.authorizedFacilityIds,
         mobileNo: u.mobileNo,
         managerName: u.managerName,
         capacity: u.capacity,
@@ -68,6 +70,8 @@ export async function POST(request: NextRequest) {
     let clientGroupId: mongoose.Types.ObjectId | undefined;
     let authorizedFacilityIds: string[] = [];
     if (role === 'CLIENT') {
+      const consultant = await findAssignableConsultant(body.assignedConsultantId);
+      if (!consultant) return NextResponse.json({ error: 'Select an active consultant.' }, { status: 400 });
       const companyName = typeof body.companyName === 'string' ? body.companyName.trim() : '';
       const providedGroupId = typeof body.clientGroupId === 'string' ? body.clientGroupId.trim() : '';
 
@@ -114,6 +118,7 @@ export async function POST(request: NextRequest) {
 
           group = await ClientGroupModel.create({
             name: companyName,
+            assignedConsultantId: consultant._id,
             code: uniqueCode,
             industry: typeof body.industry === 'string' && body.industry.trim() ? body.industry.trim() : 'Industrial / Manufacturing',
             headquarters: typeof body.headquarters === 'string' && body.headquarters.trim() ? body.headquarters.trim() : 'India',
@@ -150,38 +155,8 @@ export async function POST(request: NextRequest) {
       const facilities = await FacilityModel.find({ clientGroupId, status: { $ne: 'INACTIVE' } }).select('facilityId').lean();
       authorizedFacilityIds = facilities.map((f) => f.facilityId.toUpperCase());
 
-      // If an assigned consultant was selected for this client
-      const assignedConsultantId = typeof body.assignedConsultantId === 'string' ? body.assignedConsultantId.trim() : '';
-      if (assignedConsultantId && mongoose.Types.ObjectId.isValid(assignedConsultantId) && clientGroupId) {
-        await UserModel.updateOne(
-          { _id: assignedConsultantId, role: 'CONSULTANT' },
-          {
-            $addToSet: {
-              clientGroupIds: clientGroupId,
-              authorizedFacilityIds: { $each: authorizedFacilityIds },
-            },
-          }
-        );
-        if (authorizedFacilityIds.length > 0) {
-          await FacilityModel.updateMany(
-            { clientGroupId },
-            { $set: { assignedConsultantId: new mongoose.Types.ObjectId(assignedConsultantId) } }
-          );
-        }
-      }
-
-      // Ensure all active consultants have visibility into newly registered client companies
-      if (clientGroupId) {
-        await UserModel.updateMany(
-          { role: 'CONSULTANT' },
-          {
-            $addToSet: {
-              clientGroupIds: clientGroupId,
-              ...(authorizedFacilityIds.length > 0 ? { authorizedFacilityIds: { $each: authorizedFacilityIds } } : {}),
-            },
-          }
-        );
-      }
+      const group = await ClientGroupModel.findByIdAndUpdate(clientGroupId, { $set: { assignedConsultantId: consultant._id } });
+      if (!group) return NextResponse.json({ error: 'Client company not found.' }, { status: 404 });
     } else if (role === 'CONSULTANT') {
       const rawGroupIds: string[] = Array.isArray(body.clientGroupIds)
         ? body.clientGroupIds.map((id: unknown) => String(id).trim()).filter(Boolean)
@@ -199,23 +174,6 @@ export async function POST(request: NextRequest) {
         }).select('facilityId').lean();
 
         authorizedFacilityIds = matchedFacilities.map((f) => f.facilityId.toUpperCase());
-      } else {
-        const requested: string[] = Array.isArray(body.authorizedFacilityIds)
-          ? Array.from(
-              new Set<string>(
-                body.authorizedFacilityIds
-                  .map((id: unknown): string => String(id).trim().toUpperCase())
-                  .filter((id: string) => id.length > 0)
-              )
-            )
-          : [];
-        if (!requested.length) return NextResponse.json({ error: 'Please select at least one client company for the consultant.' }, { status: 400 });
-        const matched = await FacilityModel.find({
-          facilityId: { $in: requested },
-          status: { $ne: 'INACTIVE' },
-        } as any).select('facilityId').lean();
-        if (matched.length !== requested.length) return NextResponse.json({ error: 'One or more facility assignments are invalid.' }, { status: 400 });
-        authorizedFacilityIds = requested;
       }
 
       (body as any)._resolvedClientGroupIds = consultantClientGroupIds;
@@ -239,12 +197,10 @@ export async function POST(request: NextRequest) {
     if (role === 'CONSULTANT') {
       const resolvedGroupIds = (body as any)._resolvedClientGroupIds || [];
       if (resolvedGroupIds.length > 0) {
-        await FacilityModel.updateMany(
-          { clientGroupId: { $in: resolvedGroupIds } },
+        await ClientGroupModel.updateMany(
+          { _id: { $in: resolvedGroupIds } },
           { $set: { assignedConsultantId: user._id } }
         );
-      } else if (authorizedFacilityIds.length) {
-        await FacilityModel.updateMany({ facilityId: { $in: authorizedFacilityIds } }, { $set: { assignedConsultantId: user._id } });
       }
     }
 

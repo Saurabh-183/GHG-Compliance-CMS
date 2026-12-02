@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
+import { getSessionFromRequest, isAuthorizedForFacility } from '@/lib/auth';
 import { readLocalVaultFileBytes, readLocalVaultFileMeta } from '@/lib/localVaultUpload';
 
 export async function GET(
@@ -22,6 +22,12 @@ export async function GET(
     const upperPath = meta.vaultFolderPath.toUpperCase();
     const allowed = session.authorizedFacilityIds?.some((id) => upperPath.includes(id.toUpperCase()));
     if (!allowed) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+  }
+  if (session.role === 'CONSULTANT') {
+    const [root, , facilityId] = meta.vaultFolderPath.split('/');
+    if (root.toUpperCase() !== 'CLIENT_SUBMISSIONS' || !isAuthorizedForFacility(session, facilityId)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
   }

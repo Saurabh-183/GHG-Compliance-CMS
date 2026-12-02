@@ -340,21 +340,26 @@ export default function DashboardPage() {
 
       {/* Client submissions — same mapping as Data Review (live Drive uploads) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 shadow-sm space-y-4">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Client submissions for review
-          </h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Mapped from client portal uploads — same list as{' '}
-            <Link href="/data-review" className="text-emerald-700 dark:text-emerald-400 hover:underline">
-              Data Review
-            </Link>
-            . Use{' '}
-            <Link href="/client-uploads" className="text-emerald-700 dark:text-emerald-400 hover:underline">
-              Client Drive Vault
-            </Link>{' '}
-            for vault path and monthly mapping.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Client submissions for review
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Use{' '}
+              <Link href="/client-uploads" className="text-emerald-700 hover:underline dark:text-emerald-400">
+                Client Drive Vault
+              </Link>{' '}
+              for vault paths and monthly mapping.
+            </p>
+          </div>
+          <Link
+            href="/data-review"
+            aria-label="See all client submissions in Data Review"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-slate-700 dark:text-emerald-400 dark:hover:bg-slate-800"
+          >
+            See all <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
         </div>
         <ClientSubmissionsReviewTable
           key={facilityIdsCsv(currentFacilities) || 'empty'}

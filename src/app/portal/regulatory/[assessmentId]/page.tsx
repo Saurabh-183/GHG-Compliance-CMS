@@ -7,7 +7,6 @@ import { ArrowLeft, FileSpreadsheet } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { CarbonCrunchLoader } from "@/components/common/CarbonCrunchLoader";
 import { RegulatoryMetricsPanel } from "@/components/regulatory/RegulatoryMetricsPanel";
-import { ReportExcelRequests } from "@/components/regulatory/ReportExcelRequests";
 import type { RegulatoryFramework } from "@/lib/regulatory/regulatoryTemplates";
 
 type AssessmentInfo = {
@@ -44,7 +43,7 @@ export default function ClientRegulatorySummarySheetPage() {
         if (!response.ok || !payload.data) throw new Error(payload.error || "Unable to open this compliance report.");
         const framework = payload.data.complianceType;
         if (!["RCO", "RPO", "PAT", "CCTS"].includes(framework)) {
-          throw new Error("This assessment does not support Excel data requests.");
+          throw new Error("This assessment does not support regulatory summary sheets.");
         }
         let hasSubmission = false;
         try {
@@ -103,7 +102,7 @@ export default function ClientRegulatorySummarySheetPage() {
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
           <FileSpreadsheet size={16} /> Client data entry
         </div>
-        <h1 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">Compliance report & Excel requests</h1>
+        <h1 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">Regulatory summary sheet</h1>
         {assessment && (
           <p className="mt-1 text-sm text-slate-500">
             {assessment.framework} · Facility {assessment.facilityId} · Reporting period {assessment.period}
@@ -114,23 +113,15 @@ export default function ClientRegulatorySummarySheetPage() {
         <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
           {error}
         </div>
+      ) : assessment && hasRegulatorySubmission ? (
+        <RegulatoryMetricsPanel
+          assessmentId={assessment._id}
+          framework={assessment.framework}
+          period={assessment.period}
+          facilityId={assessment.facilityId}
+        />
       ) : assessment ? (
-        <>
-          {hasRegulatorySubmission && (
-            <RegulatoryMetricsPanel
-              assessmentId={assessment._id}
-              framework={assessment.framework}
-              period={assessment.period}
-              facilityId={assessment.facilityId}
-            />
-          )}
-          <ReportExcelRequests
-            assessmentId={assessment._id}
-            facilityId={assessment.facilityId}
-            framework={assessment.framework}
-            period={assessment.period}
-          />
-        </>
+        <p className="text-sm text-slate-600 dark:text-slate-400">No regulatory summary sheet has been requested for this assessment.</p>
       ) : null}
     </main>
   );

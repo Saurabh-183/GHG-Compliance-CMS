@@ -107,20 +107,13 @@ export async function GET(request: NextRequest) {
             .lean();
         }
       }
-      const ids = groupFacilities.map((f) => f.facilityId);
+      const ids = groupFacilities.map((f) => f.facilityId).filter((id) => isAuthorizedForFacility(session, id));
       if (!ids.length) {
         return NextResponse.json({ success: true, data: [], total: 0 });
       }
       query.facilityId = { $in: ids };
     } else if (session!.role === 'CONSULTANT') {
-      const assigned = await FacilityModel.find({ assignedConsultantId: session!.userId })
-        .select('facilityId')
-        .lean();
-      const ids = assigned.map((f) => f.facilityId);
-      if (!ids.length) {
-        return NextResponse.json({ success: true, data: [], total: 0 });
-      }
-      query.facilityId = { $in: ids };
+      query.facilityId = { $in: session!.authorizedFacilityIds || [] };
     }
 
     const requirements = await DataRequirementModel.find(query).sort({ updatedAt: -1 }).lean();

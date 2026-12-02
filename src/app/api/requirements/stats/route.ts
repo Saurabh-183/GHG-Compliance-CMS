@@ -20,10 +20,8 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       query.facilityId = facilityId.toUpperCase();
-    } else if (session.role === 'CLIENT') {
+    } else if (session.role !== 'ADMIN') {
       query.facilityId = { $in: session.authorizedFacilityIds || [] };
-    } else if (!['ADMIN', 'CONSULTANT'].includes(session.role)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     if (period?.trim()) query.period = period.trim();

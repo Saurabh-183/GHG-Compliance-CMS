@@ -42,9 +42,9 @@ export async function GET(request: NextRequest) {
       },
     ];
 
-    if (session.role === 'CLIENT') {
+    if (session.role !== 'ADMIN') {
       let allowedFacilityIds = (session.authorizedFacilityIds || []).map((id) => id.toUpperCase());
-      if (session.clientGroupId) {
+      if (session.role === 'CLIENT' && session.clientGroupId) {
         const companyFacilityIds = await getClientFacilityIds(session.clientGroupId);
         allowedFacilityIds = [...new Set([...allowedFacilityIds, ...companyFacilityIds])];
       }

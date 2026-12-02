@@ -142,7 +142,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       message: action === 'APPROVED'
         ? `Your workbook for "${record.title}" (${record.reportTitle}) was approved.`
         : `Your workbook for "${record.title}" was returned. Reason: ${reason}`,
-      facilityId: record.facilityId, linkUrl: `/portal/regulatory/${encodeURIComponent(record.assessmentId)}`, isRead: false,
+      facilityId: record.facilityId, linkUrl: `/portal/excel-reports/${encodeURIComponent(record.assessmentId)}`, isRead: false,
     }).catch((error: unknown) => console.error('Excel review notification failed:', error));
     return NextResponse.json({ success: true, data: updated, message: action === 'APPROVED' ? 'Excel submission approved and archived in Google Drive.' : 'Excel submission returned to the client.' });
   } catch (error) {

@@ -509,7 +509,7 @@ export default function AssessmentDataPage() {
             )}
             <Link
               href="/data-review"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               Data review <ExternalLink className="h-3 w-3" />
             </Link>

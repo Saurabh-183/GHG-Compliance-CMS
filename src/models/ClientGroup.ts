@@ -8,6 +8,7 @@ export interface IClientGroupDocument extends Document {
   headquarters: string;
   capacity?: string;
   managerName?: string;
+  assignedConsultantId?: mongoose.Types.ObjectId;
   enabledFrameworks?: ComplianceType[];
   contactPerson: {
     name: string;
@@ -26,6 +27,7 @@ const ClientGroupSchema = new Schema<IClientGroupDocument>(
     headquarters: { type: String, required: true },
     capacity: { type: String, trim: true },
     managerName: { type: String, trim: true },
+    assignedConsultantId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
     enabledFrameworks: {
       type: [{ type: String, enum: ['RCO', 'RPO', 'PAT', 'CCTS'] }],
       default: ['RCO', 'RPO', 'PAT', 'CCTS'],
@@ -38,6 +40,12 @@ const ClientGroupSchema = new Schema<IClientGroupDocument>(
   },
   { timestamps: true }
 );
+
+// Refresh an older compiled model when the development server hot-reloads this schema.
+if (process.env.NODE_ENV === 'development' && mongoose.models.ClientGroup &&
+    !mongoose.models.ClientGroup.schema.path('assignedConsultantId')) {
+  mongoose.deleteModel('ClientGroup');
+}
 
 export const ClientGroupModel: Model<IClientGroupDocument> =
   mongoose.models.ClientGroup || mongoose.model<IClientGroupDocument>('ClientGroup', ClientGroupSchema);

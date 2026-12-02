@@ -67,14 +67,6 @@ export async function POST(request: NextRequest) {
 
     const facility = await FacilityModel.findOne({ facilityId }).lean();
     if (!facility) return NextResponse.json({ error: 'Facility not found.' }, { status: 404 });
-    if (
-      session!.role === 'CONSULTANT' &&
-      facility.assignedConsultantId &&
-      facility.assignedConsultantId.toString() !== session!.userId
-    ) {
-      return NextResponse.json({ error: 'This facility is not assigned to you.' }, { status: 403 });
-    }
-
     const frameworkRows = await ComplianceApplicabilityModel.find({
       facilityId,
       period: { $in: [normalizedPeriod, normalizedPeriod.replace(/^FY/, '')] },

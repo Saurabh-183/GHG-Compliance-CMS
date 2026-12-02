@@ -22,9 +22,11 @@ export async function GET(request: NextRequest) {
     success: true,
     data: {
       autoUploadEnabled: isDriveVaultSyncConfigured(),
-      vaultRootFolderId: GOOGLE_DRIVE_FOLDER_ID,
-      vaultRootFolderUrl: GOOGLE_DRIVE_FOLDER_URL,
-      sharedWithMeUrl: COMPLIANCE_VAULT_SHARED_URL,
+      ...(session.role === 'ADMIN' && {
+        vaultRootFolderId: GOOGLE_DRIVE_FOLDER_ID,
+        vaultRootFolderUrl: GOOGLE_DRIVE_FOLDER_URL,
+        sharedWithMeUrl: COMPLIANCE_VAULT_SHARED_URL,
+      }),
       folderStructureRoot: 'Client_Submissions',
     },
   });

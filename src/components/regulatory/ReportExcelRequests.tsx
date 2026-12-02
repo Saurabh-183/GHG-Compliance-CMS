@@ -30,13 +30,14 @@ function workbookUrl(requestId: string, version: ExcelVersion) {
     : version.fileUrl;
 }
 
-export function ReportExcelRequests({ assessmentId, facilityId, framework, period }: {
-  assessmentId: string; facilityId: string; framework: string; period: string;
+export function ReportExcelRequests({ assessmentId, framework, period }: {
+  assessmentId: string; framework?: string; period?: string;
 }) {
   const { currentRole } = useAuth();
   const role = currentRole || '';
   const [rows, setRows] = useState<ExcelRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState('');
   const [title, setTitle] = useState('');
@@ -50,13 +51,14 @@ export function ReportExcelRequests({ assessmentId, facilityId, framework, perio
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const response = await fetch(`/api/report-excel-requests?assessmentId=${encodeURIComponent(assessmentId)}`, { credentials: 'include', cache: 'no-store' });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Unable to load Excel requests.');
       setRows(payload.data || []);
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Unable to load Excel requests.');
+      setLoadError(error instanceof Error ? error.message : 'Unable to load Excel requests.');
     } finally { setLoading(false); }
   }, [assessmentId]);
 
@@ -130,7 +132,9 @@ export function ReportExcelRequests({ assessmentId, facilityId, framework, perio
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white"><FileSpreadsheet className="h-5 w-5 text-emerald-600" /> Report Excel Requests</h2>
-          <p className="mt-1 text-xs text-slate-500">{framework} · {period} · Approved workbooks are saved in the {framework} folder under the client submissions destination.</p>
+          {framework && period && (
+            <p className="mt-1 text-xs text-slate-500">{framework} · {period} · Approved workbooks are saved in the {framework} folder under the client submissions destination.</p>
+          )}
         </div>
         <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{rows.length} request{rows.length === 1 ? '' : 's'}</span>
       </header>
@@ -164,7 +168,9 @@ export function ReportExcelRequests({ assessmentId, facilityId, framework, perio
         </form>
       )}
 
-      {loading ? <p className="py-6 text-center text-xs text-slate-500">Loading Excel requests…</p> : rows.length === 0 ? (
+      {loading ? <p className="py-6 text-center text-xs text-slate-500">Loading Excel requests…</p> : loadError ? (
+        <p role="alert" className="rounded-lg border border-rose-200 p-4 text-sm text-rose-700 dark:border-rose-900 dark:text-rose-300">{loadError}</p>
+      ) : rows.length === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500 dark:border-slate-700">No Excel requests have been created for this framework and financial year.</p>
       ) : rows.map((row) => {
         const latest = row.versions?.[row.versions.length - 1];

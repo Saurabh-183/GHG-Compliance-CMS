@@ -49,6 +49,7 @@ const FacilityDataChecklistSchema = new Schema<IFacilityDataChecklistDocument>(
           type: String,
           enum: ['APPLICABLE', 'NOT_APPLICABLE', 'NOT_REQUIRED', 'NEEDS_VERIFICATION', 'UNSELECTED'],
         },
+        applicabilityOverride: Boolean,
         masterRequirementId: { type: String },
         sourceColumnLabel: { type: String },
         categoryKey: { type: String },

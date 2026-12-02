@@ -13,7 +13,8 @@ export async function GET(
     const session = getSessionFromRequest(request);
 
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (session.role === 'CLIENT' && session.clientGroupId !== id) {
+    if ((session.role === 'CLIENT' && session.clientGroupId !== id) ||
+        (session.role === 'CONSULTANT' && !session.clientGroupIds?.includes(id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

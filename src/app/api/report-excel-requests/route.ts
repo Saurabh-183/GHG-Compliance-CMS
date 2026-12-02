@@ -167,7 +167,7 @@ export async function POST(request: NextRequest) {
       title: 'New Excel data request',
       message: `${title} — ${reportTitle} (${assessment.complianceType}, ${assessment.period}) is ready for ${facility.name}.`,
       facilityId: facility.facilityId,
-      linkUrl: `/portal/regulatory/${encodeURIComponent(assessmentId)}`,
+      linkUrl: `/portal/excel-reports/${encodeURIComponent(assessmentId)}`,
       isRead: false,
     };
     try {

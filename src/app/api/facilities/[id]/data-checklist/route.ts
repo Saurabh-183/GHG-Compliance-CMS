@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest, isAuthorizedForFacility, authorizeRole } from '@/lib/auth';
 import { getFacilityDataChecklist, saveFacilityDataChecklist } from '@/lib/facilityDataChecklistStore';
 import { DEFAULT_CHECKLIST_PERIOD } from '@/lib/facilityDataChecklistTemplate';
+import { legacyChecklistStatusToApplicability } from '@/lib/dataRequirementMaster';
 import type { IFacilityDataChecklistItem } from '@/types';
 
 export async function GET(
@@ -71,19 +72,31 @@ export async function PUT(
       return NextResponse.json({ error: 'items array is required' }, { status: 400 });
     }
 
-    const normalizedItems = body.items.map((item, index) => ({
-      itemKey: item.itemKey || `custom_${index}`,
-      label: (item.label || '').trim() || 'Untitled item',
-      status: item.status || 'DUE',
-      applicability: item.applicability,
-      importedApplicability: item.importedApplicability,
-      masterRequirementId: item.masterRequirementId,
-      sourceColumnLabel: item.sourceColumnLabel,
-      categoryKey: item.categoryKey,
-      specialInstruction: item.specialInstruction,
-      notes: item.notes || '',
-      sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : index + 1,
-    }));
+    const checklist = await getFacilityDataChecklist(facilityId, period);
+    const previousItems = new Map(checklist.items.map((item) => [item.itemKey, item]));
+    const normalizedItems = body.items.map((item, index) => {
+      const previous = previousItems.get(item.itemKey);
+      const status = item.status || 'DUE';
+      const applicability = item.applicability && item.applicability !== previous?.applicability
+        ? item.applicability
+        : status !== previous?.status
+          ? legacyChecklistStatusToApplicability(status)
+          : previous?.applicability;
+      return {
+        itemKey: item.itemKey || `custom_${index}`,
+        label: (item.label || '').trim() || 'Untitled item',
+        status,
+        applicability,
+        applicabilityOverride: previous?.applicabilityOverride || (applicability !== undefined && applicability !== previous?.applicability),
+        importedApplicability: item.importedApplicability,
+        masterRequirementId: item.masterRequirementId,
+        sourceColumnLabel: item.sourceColumnLabel,
+        categoryKey: item.categoryKey,
+        specialInstruction: item.specialInstruction,
+        notes: item.notes || '',
+        sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : index + 1,
+      };
+    });
 
     const updated = await saveFacilityDataChecklist(facilityId, period, {
       items: normalizedItems,

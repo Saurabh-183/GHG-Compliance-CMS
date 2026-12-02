@@ -3,6 +3,7 @@ import { signToken, verifyToken } from '@/lib/auth';
 import { connectToDatabase, isMongoObjectId } from '@/lib/db';
 import { getClientFacilityIds } from '@/lib/clientFacilityAccess';
 import { UserModel } from '@/models/User';
+import { getConsultantScope } from '@/lib/consultantAssignments';
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -27,9 +28,10 @@ export async function proxy(request: NextRequest) {
       accountExists = Boolean(account);
       if (account && pathname.startsWith('/api/') && user.role !== 'ADMIN') {
         const clientGroupId = account.clientGroupId?.toString();
+        const consultantScope = user.role === 'CONSULTANT' ? await getConsultantScope(user.userId) : undefined;
         const authorizedFacilityIds = user.role === 'CLIENT'
           ? await getClientFacilityIds(clientGroupId)
-          : account.authorizedFacilityIds || [];
+          : consultantScope?.authorizedFacilityIds || [];
         requestHeaders = new Headers(request.headers);
         requestHeaders.set('Authorization', `Bearer ${signToken({
           userId: user.userId,
@@ -38,6 +40,7 @@ export async function proxy(request: NextRequest) {
           role: user.role,
           mustChangePassword: user.mustChangePassword,
           clientGroupId,
+          clientGroupIds: consultantScope?.clientGroupIds,
           authorizedFacilityIds,
         })}`);
       }
@@ -46,6 +49,7 @@ export async function proxy(request: NextRequest) {
       return NextResponse.json({ error: 'Account verification is temporarily unavailable.' }, { status: 503 });
     }
   }
+  if (user?.role === 'CONSULTANT' && !isMongoObjectId(user.userId)) accountExists = false;
   if (!user || !accountExists) {
     if (pathname.startsWith('/api/')) {
       const apiRes = NextResponse.json({ error: 'Account disabled or unauthenticated.' }, { status: 401 });
@@ -68,6 +72,9 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith('/api/admin/') && user.role !== 'ADMIN') return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
   if (pathname.startsWith('/admin') && user.role !== 'ADMIN') return NextResponse.redirect(new URL('/dashboard?denied=forbidden', request.url));
   if (pathname.startsWith('/api/portal/') && user.role !== 'CLIENT') return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+  if ((pathname === '/data-requests' || pathname.startsWith('/data-requests/')) && user.role !== 'CONSULTANT') {
+    return NextResponse.redirect(new URL(user.role === 'CLIENT' ? '/portal' : '/dashboard', request.url));
+  }
   if (pathname === '/') return NextResponse.redirect(new URL(user.role === 'CLIENT' ? '/portal' : '/dashboard', request.url));
   const clientBlocked = ['/dashboard','/client-uploads','/approvals','/datasets','/assessments','/clients','/calendar','/facilities'];
   if (user.role === 'CLIENT' && clientBlocked.some((path) => pathname.startsWith(path))) return NextResponse.redirect(new URL('/portal?denied=unauthorized_internal', request.url));

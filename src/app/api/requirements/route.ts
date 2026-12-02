@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
         .split(',')
         .map((id) => id.trim().toUpperCase())
         .filter(Boolean);
-      if (session.role === 'CLIENT') {
+      if (session.role !== 'ADMIN') {
         const allowed = (session.authorizedFacilityIds || []).map((id) => id.toUpperCase());
         query.facilityId = { $in: parsedIds.filter((id) => allowed.includes(id)) };
       } else {
@@ -71,22 +71,8 @@ export async function GET(request: NextRequest) {
       } else {
         query.facilityId = { $in: ids };
       }
-    } else if (session.role === 'CLIENT') {
-      query.facilityId = { $in: (session.authorizedFacilityIds || []).map((id) => id.toUpperCase()) };
-    } else if (session.role === 'CONSULTANT') {
-      const authorized = (session.authorizedFacilityIds || []).map((id) => id.toUpperCase());
-      const assigned = await FacilityModel.find({
-        $or: [{ assignedConsultantId: session.userId }, { assignedReviewerId: session.userId }],
-      })
-        .select('facilityId')
-        .lean();
-      const assignedIds = assigned.map((f) => f.facilityId.toUpperCase());
-      const allAllowed = Array.from(new Set([...authorized, ...assignedIds]));
-      if (allAllowed.length > 0) {
-        query.facilityId = { $in: allAllowed };
-      }
     } else if (session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      query.facilityId = { $in: session.authorizedFacilityIds || [] };
     }
 
     if (period) query.period = period;
@@ -280,9 +266,6 @@ export async function POST(request: NextRequest) {
     const facility = await FacilityModel.findOne({ facilityId: body.facilityId.toUpperCase() }).lean();
     if (!facility) return NextResponse.json({ error: 'Facility not found.' }, { status: 404 });
     if (!isAuthorizedForFacility(session, facility.facilityId)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    if (session!.role === 'CONSULTANT' && facility.assignedConsultantId && facility.assignedConsultantId.toString() !== session!.userId) {
-      return NextResponse.json({ error: 'This facility is not assigned to your consultant account.' }, { status: 403 });
-    }
     if (body.dueDate && Number.isNaN(Date.parse(body.dueDate))) {
       return NextResponse.json({ error: 'Invalid due date.' }, { status: 400 });
     }
@@ -296,6 +279,9 @@ export async function POST(request: NextRequest) {
           .map((id) => id.toUpperCase())
       ),
     ];
+    if (targetFacilities.some((fid) => !isAuthorizedForFacility(session, fid))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
     const created: IDataRequirementDocument[] = [];
     for (const fid of targetFacilities) {
@@ -303,14 +289,6 @@ export async function POST(request: NextRequest) {
       if (!targetFacility) {
         return NextResponse.json({ error: `Facility not found: ${fid}` }, { status: 404 });
       }
-      if (
-        session!.role === 'CONSULTANT' &&
-        targetFacility.assignedConsultantId &&
-        targetFacility.assignedConsultantId.toString() !== session!.userId
-      ) {
-        return NextResponse.json({ error: `Facility ${fid} is not assigned to you.` }, { status: 403 });
-      }
-
       // Server-side enforcement: a consultant cannot request a framework that
       // Admin has not enabled for this exact facility and financial year.
       const applicableRows = await ComplianceApplicabilityModel.find({

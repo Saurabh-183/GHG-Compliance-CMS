@@ -5,6 +5,7 @@ import { ClientGroupModel } from '@/models/ClientGroup';
 import { FacilityModel } from '@/models/Facility';
 import { getSessionFromRequest, authorizeRole } from '@/lib/auth';
 import { deleteClientCompany, runDirectoryDeletion } from '@/lib/deleteClientDirectory';
+import { findAssignableConsultant } from '@/lib/consultantAssignments';
 
 export async function GET(
   request: NextRequest,
@@ -28,12 +29,14 @@ export async function GET(
       group = await ClientGroupModel.findOne({
         $or: [
           { code: id.toUpperCase() },
-          { _id: id },
           { name: { $regex: new RegExp(`^${id}$`, 'i') } },
         ],
       }).lean();
     }
 
+    if (group && session.role === 'CONSULTANT' && !session.clientGroupIds?.includes(String(group._id))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     let facilities: any[] = [];
     if (group) {
       const facilityQuery: Record<string, unknown> = { clientGroupId: group._id };
@@ -46,6 +49,7 @@ export async function GET(
 
     if (!group) return NextResponse.json({ error: 'Client Group not found' }, { status: 404 });
     const resolvedGroup = group;
+    const consultant = await findAssignableConsultant(resolvedGroup.assignedConsultantId?.toString());
     const filteredFacilities = session.role === 'CLIENT'
       ? facilities.filter((facility) => (session.authorizedFacilityIds || []).includes(facility.facilityId))
       : facilities;
@@ -73,6 +77,8 @@ export async function GET(
       data: {
         ...resolvedGroup,
         _id: resolvedGroup._id.toString(),
+        assignedConsultantId: consultant ? String(consultant._id) : undefined,
+        assignedConsultantName: consultant?.name,
         enabledFrameworks,
         facilities: filteredFacilities.map((f) => ({
           ...f,
@@ -157,6 +163,11 @@ export async function PATCH(
     if (typeof body.name === 'string' && body.name.trim()) updates.name = body.name.trim();
     if (typeof body.industry === 'string') updates.industry = body.industry.trim();
     if (typeof body.headquarters === 'string') updates.headquarters = body.headquarters.trim();
+    if (body.assignedConsultantId !== undefined) {
+      const consultant = await findAssignableConsultant(body.assignedConsultantId);
+      if (!consultant) return NextResponse.json({ error: 'Select an active consultant.' }, { status: 400 });
+      updates.assignedConsultantId = consultant._id;
+    }
 
     const updatedGroup = await ClientGroupModel.findByIdAndUpdate(group._id, { $set: updates }, { new: true }).lean();
 

@@ -58,18 +58,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    if (session.role === 'CONSULTANT') {
-      const facility = await FacilityModel.findOne({ facilityId: requirement.facilityId })
-        .select('assignedConsultantId name')
-        .lean();
-      if (
-        facility?.assignedConsultantId &&
-        facility.assignedConsultantId.toString() !== session.userId
-      ) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      }
-    }
-
     const facility = await FacilityModel.findOne({ facilityId: requirement.facilityId }).lean();
     const serialized = serializeRequirement(requirement as unknown as Record<string, unknown>);
 
@@ -183,16 +171,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     if (!authorizeRole(session, ['ADMIN', 'CONSULTANT'])) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    if (session.role === 'CONSULTANT') {
-      const facility = await FacilityModel.findOne({ facilityId: requirement.facilityId }).lean();
-      if (
-        facility?.assignedConsultantId &&
-        facility.assignedConsultantId.toString() !== session.userId
-      ) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      }
     }
 
     if (action === 'UPDATE' || action === 'SAVE_DRAFT') {

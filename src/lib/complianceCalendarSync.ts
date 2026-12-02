@@ -9,7 +9,10 @@ export type CalendarExtensionInput = {
   newDate: Date;
   reason: string;
   notificationRef: string;
+  canAccessFacility: (facilityId: string) => boolean;
 };
+
+export class CalendarFacilityAccessError extends Error {}
 
 export async function applyCalendarDueDateExtension(input: CalendarExtensionInput): Promise<{
   facilityId: string;
@@ -36,6 +39,7 @@ export async function applyCalendarDueDateExtension(input: CalendarExtensionInpu
     if (!requirement) {
       throw new Error('Linked data request not found');
     }
+    if (!input.canAccessFacility(requirement.facilityId)) throw new CalendarFacilityAccessError();
 
     if (requirement.workflowStatus === 'ACCEPTED' || requirement.workflowStatus === 'CLOSED') {
       throw new Error('Cannot extend due date for an accepted submission');
@@ -104,6 +108,7 @@ export async function applyCalendarDueDateExtension(input: CalendarExtensionInpu
 
   } else if (parsed.calendarId && mongoose.Types.ObjectId.isValid(parsed.calendarId)) {
     const item = await CalendarItemModel.findById(parsed.calendarId);
+    if (item && !input.canAccessFacility(item.facilityId)) throw new CalendarFacilityAccessError();
     if (!item) {
       throw new Error('Calendar item not found');
     }

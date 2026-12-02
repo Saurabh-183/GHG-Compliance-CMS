@@ -95,9 +95,12 @@ export const NotificationBell: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleMarkAsRead = async (id: string, linkUrl: string) => {
+  const handleMarkAsRead = async (id: string, linkUrl: string, title: string) => {
+    const isLegacyExcelNotice = ['New Excel data request', 'Excel submission approved', 'Excel submission needs correction'].includes(title);
     const clientDestination = currentRole === 'CLIENT'
-      ? linkUrl.replace(/^\/assessments\/([^/?#]+).*$/, '/portal/regulatory/$1')
+      ? (isLegacyExcelNotice
+        ? linkUrl.replace(/^\/portal\/regulatory\//, '/portal/excel-reports/')
+        : linkUrl.replace(/^\/assessments\/([^/?#]+).*$/, '/portal/regulatory/$1'))
       : linkUrl;
     const destination = clientDestination.startsWith('/') ? clientDestination : '/portal';
 
@@ -266,7 +269,7 @@ export const NotificationBell: React.FC = () => {
                 return (
                   <div
                     key={item._id}
-                    onClick={() => handleMarkAsRead(item._id, item.linkUrl)}
+                    onClick={() => handleMarkAsRead(item._id, item.linkUrl, item.title)}
                     className={`p-3.5 cursor-pointer transition-colors space-y-1.5 ${
                       isDeadlineAlert
                         ? isLight

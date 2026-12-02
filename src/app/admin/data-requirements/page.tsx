@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import type { ChecklistApplicabilityStatus, IFacilityApplicableRequirement } from '@/types';
-import { Loader2, RefreshCw, Upload, Calendar, Factory, Filter, ChevronDown } from 'lucide-react';
+import { Loader2, RefreshCw, Calendar, Factory, Filter, ChevronDown } from 'lucide-react';
 import { Select, MenuItem, FormControl, SelectChangeEvent, Menu } from '@mui/material';
 import { useAuth } from '@/context/AuthContext';
 import { COMPLIANCE_PERIODS } from '@/lib/complianceMatrixData';
@@ -37,7 +36,6 @@ export default function AdminDataRequirementsPage() {
   const { theme } = useAuth();
   const isDark = theme === 'dark';
   const [loading, setLoading] = useState(true);
-  const [importing, setImporting] = useState(false);
   const [period, setPeriod] = useState(getCurrentFinancialYear());
   const [matrix, setMatrix] = useState<{
     versionId: string;
@@ -73,26 +71,6 @@ export default function AdminDataRequirementsPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  const importSnapshots = async () => {
-    setImporting(true);
-    try {
-      const res = await fetch('/api/admin/checklist-applicability', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ period, source: 'local-files' }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Import failed');
-      notify.success(json.message || 'Imported');
-      await load();
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Import failed');
-    } finally {
-      setImporting(false);
-    }
-  };
 
   const updateCell = async (facilityId: string, itemKey: string, applicability: ChecklistApplicabilityStatus) => {
     try {
@@ -131,25 +109,13 @@ export default function AdminDataRequirementsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Data Requirement Configuration</h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-500">
-            Master checklist version: <span className="font-mono">{matrix?.versionId}</span>. Edit client-wise applicability before consultants publish requests. Source: Data-Checklist-All-Clients PDF / imported snapshots.
+            Master checklist items are applicable by default. Edit applicability by facility and financial year.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold">
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </button>
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => void importSnapshots()}
-            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"
-          >
-            {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-            Import local checklist snapshots
-          </button>
-          <Link href="/data-requests" className="rounded-lg border px-3 py-2 text-xs font-semibold">
-            Consultant requests
-          </Link>
         </div>
       </header>
 

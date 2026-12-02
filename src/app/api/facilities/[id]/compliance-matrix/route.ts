@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
+import { findAssignableConsultant } from '@/lib/consultantAssignments';
 import mongoose from 'mongoose';
 import { connectToDatabase, isMongoObjectId } from '@/lib/db';
 import { FacilityModel } from '@/models/Facility';
@@ -33,7 +34,7 @@ export async function GET(
     );
   }
 
-  if (!isDevelopment && !session) {
+  if (!session) {
     return NextResponse.json(
       { success: false, error: 'Authentication required.' },
       { status: 401 }
@@ -85,9 +86,7 @@ export async function GET(
       );
     }
 
-    // Enforce facility authorization only in production.
     if (
-      !isDevelopment &&
       (!session || !isAuthorizedForFacility(session, facility.facilityId))
     ) {
       return NextResponse.json(
@@ -101,13 +100,14 @@ export async function GET(
 
     // Resolve client group information.
     let clientGroupName = (facility as any).clientGroupName;
+    let assignedConsultantName: string | undefined;
     let clientGroupCode =
       (facility as any).clientGroupCode || (facility as any).code;
 
     const rawGroupId =
       (facility as any).clientGroupId?.toString() || '';
 
-    if (!clientGroupName && rawGroupId) {
+    if (rawGroupId) {
       if (mongoose.Types.ObjectId.isValid(rawGroupId)) {
         const { ClientGroupModel } = await import('@/models/ClientGroup');
 
@@ -116,6 +116,8 @@ export async function GET(
         if (cg) {
           clientGroupName = cg.name;
           clientGroupCode = cg.code;
+          const consultant = await findAssignableConsultant(cg.assignedConsultantId?.toString());
+          assignedConsultantName = consultant?.name;
         }
       }
 
@@ -202,6 +204,7 @@ export async function GET(
           ...facility,
           _id: facility._id.toString(),
           clientGroupId: rawGroupId,
+          assignedConsultantName,
           clientGroupName:
             clientGroupName ||
             (facility as any).clientGroupName ||

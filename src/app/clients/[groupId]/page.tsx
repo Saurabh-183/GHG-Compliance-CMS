@@ -30,6 +30,9 @@ export default function ClientGroupDetailPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [consultants, setConsultants] = useState<Array<{ _id: string; name: string }>>([]);
+  const [selectedConsultant, setSelectedConsultant] = useState('');
+  const [savingConsultant, setSavingConsultant] = useState(false);
   const [period] = useState(getCurrentFinancialYear());
   const [applicabilityRecords, setApplicabilityRecords] = useState<Array<{
     facilityId: string; complianceType: string; period: string; isApplicable: boolean;
@@ -46,6 +49,7 @@ export default function ClientGroupDetailPage() {
           const data = (await res.json()) as { data: IClientGroup & { facilities?: IFacility[] } };
           if (data.data) {
             setGroup(data.data);
+            setSelectedConsultant(data.data.assignedConsultantId || '');
             return;
           }
         }
@@ -59,6 +63,42 @@ export default function ClientGroupDetailPage() {
     }
     if (groupId) loadGroup();
   }, [groupId]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const controller = new AbortController();
+    fetch('/api/admin/users', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to load consultants.');
+        const payload = await response.json();
+        if (!controller.signal.aborted) setConsultants(payload.data.filter((user: { role: string; status: string }) =>
+          user.role === 'CONSULTANT' && !['DISABLED', 'LOCKED'].includes(user.status)));
+      })
+      .catch(() => { if (!controller.signal.aborted) notify.error('Unable to load consultants.'); });
+    return () => controller.abort();
+  }, [isAdmin]);
+
+  async function saveConsultant(event: React.FormEvent) {
+    event.preventDefault();
+    if (!group || !selectedConsultant || savingConsultant) return;
+    setSavingConsultant(true);
+    try {
+      const response = await fetch(`/api/client-groups/${encodeURIComponent(group._id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assignedConsultantId: selectedConsultant }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to update assignment.');
+      const name = consultants.find((consultant) => consultant._id === selectedConsultant)?.name;
+      setGroup((current) => current && { ...current, assignedConsultantId: selectedConsultant, assignedConsultantName: name });
+      notify.success('Consultant assignment updated.');
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Unable to update assignment.');
+    } finally {
+      setSavingConsultant(false);
+    }
+  }
 
   async function deleteDirectoryEntry(facility?: IFacility) {
     if (!group || deleting) return;
@@ -215,6 +255,26 @@ export default function ClientGroupDetailPage() {
             </div>
           </div>
         </div>
+        {isAdmin && (
+          <form onSubmit={saveConsultant} className="mt-5 flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <label className="grid gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              Assigned consultant
+              <select
+                value={selectedConsultant}
+                onChange={(event) => setSelectedConsultant(event.target.value)}
+                required
+                className="min-w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
+              >
+                <option value="" disabled>Select a consultant</option>
+                {consultants.map((consultant) => <option key={consultant._id} value={consultant._id}>{consultant.name}</option>)}
+              </select>
+            </label>
+            <button type="submit" disabled={savingConsultant || !selectedConsultant || selectedConsultant === group.assignedConsultantId}
+              className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              {savingConsultant ? 'Saving…' : 'Save assignment'}
+            </button>
+          </form>
+        )}
       </div>
 
 
@@ -275,7 +335,7 @@ export default function ClientGroupDetailPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <ShieldCheck className="w-3 h-3 text-[#237347] dark:text-emerald-400 shrink-0" />
-                    <span>Assigned: <strong className="text-slate-700 dark:text-slate-300">Priya Sharma</strong> (Consultant)</span>
+                    <span>Assigned consultant <strong className="text-slate-700 dark:text-slate-300">{group.assignedConsultantName || 'Unassigned'}</strong></span>
                   </div>
                   <div className="flex items-center gap-1.5 pt-0.5">
                     <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Frameworks for {period}:</span>

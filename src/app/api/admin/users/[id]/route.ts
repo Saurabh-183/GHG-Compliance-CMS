@@ -6,6 +6,8 @@ import mongoose from 'mongoose';
 import { connectToDatabase } from '@/lib/db';
 import { getSessionFromRequest, authorizeRole } from '@/lib/auth';
 import { UserModel } from '@/models/User';
+import { getConsultantScope } from '@/lib/consultantAssignments';
+import { ClientGroupModel } from '@/models/ClientGroup';
 import { FacilityModel } from '@/models/Facility';
 import { deleteClientCompany, runDirectoryDeletion } from '@/lib/deleteClientDirectory';
 
@@ -21,38 +23,6 @@ const VALID_STATUSES: AccountStatus[] = [
   'LOCKED'
 ];
 
-function normalizeFacilityIds(values: unknown[]): string[] | null {
-  if (values.some((value) => typeof value !== 'string')) {
-    return null;
-  }
-
-  const ids = values.map((value) =>
-    (value as string).trim().toUpperCase()
-  );
-
-  if (ids.some((id) => !id)) {
-    return null;
-  }
-
-  if (new Set(ids).size !== ids.length) {
-    return null;
-  }
-
-  return ids;
-}
-
-/**
- * PATCH /api/admin/users/:id
- *
- * ADMIN only.
- *
- * Supports:
- * - Updating name
- * - Updating designation
- * - Updating account status
- * - Resetting password
- * - Updating consultant facility assignments
- */
 export async function PATCH(
   request: NextRequest,
   context: Context
@@ -207,144 +177,25 @@ export async function PATCH(
     // UPDATE CONSULTANT CLIENT ASSIGNMENTS
     // ---------------------------------------
 
+    if (body.authorizedFacilityIds !== undefined) {
+      return NextResponse.json({ error: 'Assign consultants at the client company level.' }, { status: 400 });
+    }
     if (body.clientGroupIds !== undefined) {
       if (user.role !== 'CONSULTANT' || !Array.isArray(body.clientGroupIds)) {
-        return NextResponse.json(
-          { error: 'Client company assignments can only be updated for consultants.' },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: 'Select valid client companies for a consultant.' }, { status: 400 });
       }
-
-      const clientGroupIds = (body.clientGroupIds as string[])
-        .filter((id) => mongoose.Types.ObjectId.isValid(id))
-        .map((id) => new mongoose.Types.ObjectId(id));
-
-      const matchedFacilities = clientGroupIds.length > 0
-        ? await FacilityModel.find({
-            clientGroupId: { $in: clientGroupIds },
-            status: { $ne: 'INACTIVE' },
-          }).select('facilityId').lean()
-        : [];
-
-      const facilityIds = matchedFacilities.map((f) => f.facilityId.toUpperCase());
-
-      // Remove previous assignments for this consultant
-      await FacilityModel.updateMany(
-        { assignedConsultantId: user._id },
-        { $unset: { assignedConsultantId: 1 } }
-      );
-
-      // Apply new assignments
-      if (clientGroupIds.length > 0) {
-        await FacilityModel.updateMany(
-          { clientGroupId: { $in: clientGroupIds } },
-          { $set: { assignedConsultantId: user._id } }
-        );
+      const requestedIds = new Set<unknown>(body.clientGroupIds);
+      const groupIds = [...requestedIds].filter((id): id is string => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id));
+      if (groupIds.length !== requestedIds.size ||
+          await ClientGroupModel.countDocuments({ _id: { $in: groupIds } }) !== groupIds.length) {
+        return NextResponse.json({ error: 'Select valid client companies.' }, { status: 400 });
       }
-
-      user.clientGroupIds = clientGroupIds;
-      user.authorizedFacilityIds = facilityIds;
-    }
-
-    // ---------------------------------------
-    // UPDATE CONSULTANT FACILITY ASSIGNMENTS
-    // ---------------------------------------
-
-    if (body.authorizedFacilityIds !== undefined) {
-      if (
-        user.role !== 'CONSULTANT' ||
-        !Array.isArray(body.authorizedFacilityIds)
-      ) {
-        return NextResponse.json(
-          {
-            error: 'Facility assignments can only be updated for consultants.'
-          },
-          { status: 400 }
-        );
+      const current = await getConsultantScope(String(user._id));
+      if (current.clientGroupIds.some((id) => !groupIds.includes(id))) {
+        return NextResponse.json({ error: 'To remove a company, assign it to another consultant from its company page.' }, { status: 409 });
       }
-
-      const ids = normalizeFacilityIds(
-        body.authorizedFacilityIds
-      );
-
-      if (ids === null) {
-        return NextResponse.json(
-          {
-            error: 'Facility IDs must be valid, non-empty and unique strings.'
-          },
-          { status: 400 }
-        );
-      }
-
-      // An empty array is allowed.
-      // It means removing all facility assignments.
-
-      const matches = ids.length > 0
-        ? await FacilityModel.find({
-            facilityId: { $in: ids },
-            status: { $ne: 'INACTIVE' }
-          } as any)
-            .select('facilityId assignedConsultantId')
-            .lean()
-        : [];
-
-      // Every requested facility must exist and be active.
-      if (matches.length !== ids.length) {
-        return NextResponse.json(
-          {
-            error: 'One or more facility IDs are invalid or inactive.'
-          },
-          { status: 400 }
-        );
-      }
-
-      // Prevent taking facilities from another consultant.
-      const alreadyAssigned = matches.filter(
-        (facility: any) =>
-          facility.assignedConsultantId &&
-          String(facility.assignedConsultantId) !==
-            String(user._id)
-      );
-
-      if (alreadyAssigned.length > 0) {
-        return NextResponse.json(
-          {
-            error: 'Some facilities are already assigned to another consultant.',
-            facilityIds: alreadyAssigned.map(
-              (facility: any) => facility.facilityId
-            )
-          },
-          { status: 409 }
-        );
-      }
-
-      // Remove previous assignments belonging to this consultant.
-      await FacilityModel.updateMany(
-        {
-          assignedConsultantId: user._id
-        } as any,
-        {
-          $unset: {
-            assignedConsultantId: 1
-          }
-        }
-      );
-
-      // Apply the new assignments.
-      if (ids.length > 0) {
-        await FacilityModel.updateMany(
-          {
-            facilityId: { $in: ids }
-          } as any,
-          {
-            $set: {
-              assignedConsultantId: user._id
-            }
-          }
-        );
-      }
-
-      user.authorizedFacilityIds = ids;
+      const addedIds = groupIds.filter((id) => !current.clientGroupIds.includes(id));
+      await ClientGroupModel.updateMany({ _id: { $in: addedIds } }, { $set: { assignedConsultantId: user._id } });
     }
 
     // ---------------------------------------
@@ -461,6 +312,9 @@ export async function DELETE(
         return deleted;
       });
     } else if (user.role === 'CONSULTANT') {
+      if (await ClientGroupModel.exists({ assignedConsultantId: user._id })) {
+        return NextResponse.json({ error: 'Reassign this consultant’s client companies before deleting the account.' }, { status: 409 });
+      }
       await runDirectoryDeletion(async (session) => {
         await FacilityModel.updateMany({ assignedConsultantId: user._id }, { $unset: { assignedConsultantId: 1 } }, { session });
         await FacilityModel.updateMany({ assignedReviewerId: user._id }, { $unset: { assignedReviewerId: 1 } }, { session });

@@ -61,6 +61,7 @@ export const Navbar: React.FC = () => {
         { label: 'Client Overview', shortLabel: 'Overview', href: '/portal', icon: Layers },
         { label: 'Data Requests', shortLabel: 'Requests', href: `/portal/requests${portalScopeQs}`, icon: FileSpreadsheet },
         { label: 'Regulatory Sheets', shortLabel: 'Regulatory', href: '/portal/regulatory', icon: FileSpreadsheet },
+        { label: 'Excel Reports', shortLabel: 'Excel', href: '/portal/excel-reports', icon: FileSpreadsheet },
         { label: 'Approved History', shortLabel: 'History', href: '/portal/history', icon: CheckCircle2 },
       ];
     }

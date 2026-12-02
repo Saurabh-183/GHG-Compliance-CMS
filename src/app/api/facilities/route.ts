@@ -41,6 +41,8 @@ export async function GET(request: NextRequest) {
       } else {
         return NextResponse.json({ success: true, data: [] });
       }
+    } else if (session.role === 'CONSULTANT') {
+      query.clientGroupId = { $in: session.clientGroupIds || [] };
     } else if (portalScope) {
       const ids = authorizedFacilityIdsForPortal(session);
       query = ids.length
@@ -50,6 +52,9 @@ export async function GET(request: NextRequest) {
 
     const clientGroupIdParam = searchParams.get('clientGroupId');
 
+    if (clientGroupIdParam && session.role === 'CONSULTANT' && !session.clientGroupIds?.includes(clientGroupIdParam)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     if (clientGroupIdParam) {
       query.clientGroupId = clientGroupIdParam;
     }
@@ -116,7 +121,6 @@ export async function POST(request: NextRequest) {
       clientGroupId?: string;
       location?: string;
       category?: string;
-      assignedConsultantId?: string;
       assignedReviewerId?: string;
       enabledFrameworks?: ComplianceType[];
       utilityConnection?: {
@@ -141,7 +145,7 @@ export async function POST(request: NextRequest) {
     if (!isMongoObjectId(targetClientGroupId)) {
       return NextResponse.json({ error: 'A company group is required to register a facility.' }, { status: 400 });
     }
-    const clientGroup = await ClientGroupModel.findById(targetClientGroupId).select('industry').lean();
+    const clientGroup = await ClientGroupModel.findById(targetClientGroupId).select('industry assignedConsultantId').lean();
     if (!clientGroup) {
       return NextResponse.json({ error: 'Client company not found.' }, { status: 404 });
     }
@@ -163,17 +167,6 @@ export async function POST(request: NextRequest) {
 
     const facilityCategory = body.category?.trim() || clientGroup.industry || 'Manufacturing';
 
-    let finalConsultantId = body.assignedConsultantId;
-    if (!finalConsultantId && targetClientGroupId) {
-      const assignedConsultant = await UserModel.findOne({
-        role: 'CONSULTANT',
-        clientGroupIds: targetClientGroupId,
-      }).select('_id').lean();
-      if (assignedConsultant) {
-        finalConsultantId = assignedConsultant._id.toString();
-      }
-    }
-
     // Framework applicability is deliberately not configurable during facility
     // registration. Admin assigns frameworks after creation, per financial year.
     const newFacility = await FacilityModel.create({
@@ -182,7 +175,7 @@ export async function POST(request: NextRequest) {
       clientGroupId: targetClientGroupId,
       location: typeof body.location === 'string' && body.location.trim() ? body.location.trim() : 'India',
       category: facilityCategory,
-      assignedConsultantId: finalConsultantId || undefined,
+      assignedConsultantId: clientGroup.assignedConsultantId,
       assignedReviewerId: body.assignedReviewerId || undefined,
       enabledFrameworks: [],
       status: 'ACTIVE',
@@ -201,17 +194,6 @@ export async function POST(request: NextRequest) {
         { $addToSet: { authorizedFacilityIds: uniqueFacilityId } }
       );
     }
-
-    // Also update all consultants so the new facility and client reflect immediately in consultant scope
-    await UserModel.updateMany(
-      { role: 'CONSULTANT' },
-      {
-        $addToSet: {
-          authorizedFacilityIds: uniqueFacilityId,
-          clientGroupIds: targetClientGroupId,
-        },
-      }
-    );
 
     try {
       const { Notification } = await import('@/models/Notification');

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { connectToDatabase, isMongoObjectId } from '@/lib/db';
 import { UserModel, IUserDocument } from '@/models/User';
-import { FacilityModel } from '@/models/Facility';
+import { getConsultantScope } from '@/lib/consultantAssignments';
 import { signToken, getSessionFromRequest } from '@/lib/auth';
 import { findUserForSession } from '@/lib/resolveSessionUser';
 import { getClientFacilityIds } from '@/lib/clientFacilityAccess';
@@ -89,9 +89,8 @@ export async function POST(request: NextRequest) {
     }
     if (user.role === 'CLIENT' && !user.clientGroupId) return NextResponse.json({ error: 'Your company account is not configured. Contact your administrator.' }, { status: 403 });
     let authorizedFacilityIds = user.authorizedFacilityIds || [];
-    if (user.role === 'CONSULTANT' && authorizedFacilityIds.length === 0) {
-      const assigned = await FacilityModel.find({ $or: [{ assignedConsultantId: user._id }, { assignedReviewerId: user._id }], status: { $ne: 'INACTIVE' } }).select('facilityId').lean();
-      authorizedFacilityIds = assigned.map((facility) => facility.facilityId.toUpperCase());
+    if (user.role === 'CONSULTANT') {
+      authorizedFacilityIds = (await getConsultantScope(String(user._id))).authorizedFacilityIds;
     }
 
     // Client access is scoped by the client's company. Do not rely only on
@@ -146,7 +145,9 @@ export async function GET(request: NextRequest) {
           designation: user.designation,
           avatarUrl: user.avatarUrl,
           clientGroupId: user.clientGroupId ? user.clientGroupId.toString() : undefined,
-          authorizedFacilityIds: user.authorizedFacilityIds,
+          authorizedFacilityIds: user.role === 'CONSULTANT'
+            ? (await getConsultantScope(String(user._id))).authorizedFacilityIds
+            : user.authorizedFacilityIds,
         },
       });
     }

@@ -901,19 +901,20 @@ export default function AdminUsersPage() {
                 sx={getMuiInputSx(isDark)}
               />
 
-              <FormControl fullWidth sx={getMuiFormControlSx(isDark)}>
-                <InputLabel id="client-consultant-label">Assigned Consultant (Optional)</InputLabel>
+              <FormControl fullWidth required sx={getMuiFormControlSx(isDark)}>
+                <InputLabel id="client-consultant-label">Assigned Consultant</InputLabel>
                 <Select
                   labelId="client-consultant-label"
-                  label="Assigned Consultant (Optional)"
+                  label="Assigned Consultant"
+                  required
                   value={form.assignedConsultantId}
                   onChange={(e) => setForm({ ...form, assignedConsultantId: e.target.value })}
                   sx={getMuiSelectSx(isDark)}
                   MenuProps={getMuiMenuProps(isDark)}
                 >
-                  <MenuItem value="">Unassigned (Assign later)</MenuItem>
+                  <MenuItem value="" disabled>Select a consultant</MenuItem>
                   {users
-                    .filter((u) => u.role === 'CONSULTANT')
+                    .filter((u) => u.role === 'CONSULTANT' && u.status !== 'DISABLED' && u.status !== 'LOCKED')
                     .map((c) => (
                       <MenuItem key={c._id} value={c._id}>
                         {c.name} ({c.email})

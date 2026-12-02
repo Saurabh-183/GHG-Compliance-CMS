@@ -36,9 +36,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const facility = await FacilityModel.findOne({ facilityId }).lean();
     if (!facility) return NextResponse.json({ error: 'Facility not found.' }, { status: 404 });
-    if (session!.role === 'CONSULTANT' && facility.assignedConsultantId && facility.assignedConsultantId.toString() !== session!.userId) {
-      return NextResponse.json({ error: 'This facility is not assigned to your consultant account.' }, { status: 403 });
-    }
 
     const checklist = await getFacilityDataChecklist(facilityId, period, body.facilityName || facility.name);
     const activeItems = checklist.items.filter((item) => item.status !== 'NOT_APPLICABLE' && item.status !== 'NOT_REQUIRED');

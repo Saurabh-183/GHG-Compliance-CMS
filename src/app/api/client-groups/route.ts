@@ -5,6 +5,7 @@ import { FacilityModel } from '@/models/Facility';
 import { UserModel } from '@/models/User';
 import { ComplianceApplicabilityModel } from '@/models/ComplianceApplicability';
 import { getSessionFromRequest, authorizeRole } from '@/lib/auth';
+import { findAssignableConsultant } from '@/lib/consultantAssignments';
 
 export async function GET(request: NextRequest) {
   const session = getSessionFromRequest(request);
@@ -28,6 +29,8 @@ export async function GET(request: NextRequest) {
     let query: Record<string, unknown> = {};
     if (session.role === 'CLIENT' && session.clientGroupId) {
       query = { _id: session.clientGroupId };
+    } else if (session.role === 'CONSULTANT') {
+      query = { _id: { $in: session.clientGroupIds || [] } };
     }
 
     let groups = await ClientGroupModel.find(query)
@@ -42,7 +45,7 @@ export async function GET(request: NextRequest) {
         const orphanedIds: any[] = [];
 
         for (const group of groups) {
-          if (mockIds.has(String(group._id))) continue;
+          if (group.assignedConsultantId || mockIds.has(String(group._id))) continue;
           const [userCount, facilityCount] = await Promise.all([
             UserModel.countDocuments({
               $or: [
@@ -107,7 +110,7 @@ export async function GET(request: NextRequest) {
             ? group.enabledFrameworks
             : ['RCO', 'RPO', 'PAT', 'CCTS'];
 
-        if (facFws.length > 0 && JSON.stringify(facFws) !== JSON.stringify(group.enabledFrameworks)) {
+        if (session.role === 'ADMIN' && facFws.length > 0 && JSON.stringify(facFws) !== JSON.stringify(group.enabledFrameworks)) {
           ClientGroupModel.updateOne({ _id: group._id }, { $set: { enabledFrameworks: facFws } }).catch(() => {});
         }
 
@@ -151,14 +154,13 @@ export async function POST(request: NextRequest) {
       code: string;
       industry: string;
       headquarters: string;
+      assignedConsultantId: string;
       contactPerson: { name: string; email: string; phone: string };
     };
 
-    const newGroup = await ClientGroupModel.create(body);
-    await UserModel.updateMany(
-      { role: 'CONSULTANT' },
-      { $addToSet: { clientGroupIds: newGroup._id } }
-    );
+    const consultant = await findAssignableConsultant(body.assignedConsultantId);
+    if (!consultant) return NextResponse.json({ error: 'Select an active consultant.' }, { status: 400 });
+    const newGroup = await ClientGroupModel.create({ ...body, assignedConsultantId: consultant._id });
     return NextResponse.json(
       { success: true, message: 'Client Group created', data: newGroup },
       { status: 201 }
