@@ -307,10 +307,12 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
           isRead: false,
         };
         if (clientUsers.length) {
-          await Notification.insertMany(clientUsers.map((client: { _id: { toString(): string } }) => ({
-            ...notificationBase,
-            recipientUserId: client._id.toString(),
-          })));
+          await Promise.all(clientUsers.map((client: { _id: { toString(): string } }) =>
+            Notification.create({
+              ...notificationBase,
+              recipientUserId: client._id.toString(),
+            })
+          ));
         } else {
           // Role/facility-scoped fallback for installations where client user
           // provisioning is still being completed.
