@@ -185,10 +185,12 @@ export async function POST(request: NextRequest) {
       }
       const clientUsers = await UserModel.find(clientQuery).select('_id').lean();
       if (clientUsers.length) {
-        await Notification.insertMany(clientUsers.map((client) => ({
-          ...notificationBase,
-          recipientUserId: String(client._id),
-        })));
+        await Promise.all(clientUsers.map((client) =>
+          Notification.create({
+            ...notificationBase,
+            recipientUserId: String(client._id),
+          })
+        ));
       } else {
         await Notification.create(notificationBase);
       }
