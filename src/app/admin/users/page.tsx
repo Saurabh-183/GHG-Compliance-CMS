@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { notify } from '@/lib/notify';
 import { ComplianceType } from '@/types';
@@ -391,6 +392,18 @@ export default function AdminUsersPage() {
       );
     });
   }, [users, groups, debouncedSearch]);
+
+  const companiesWithoutLogin = useMemo(() => {
+    const linkedCompanyIds = new Set(users.filter((user) => user.role === 'CLIENT').map((user) => user.clientGroupId));
+    return groups.filter((group) => !linkedCompanyIds.has(group._id));
+  }, [groups, users]);
+  const searchTerm = debouncedSearch.toLowerCase();
+  const filteredCompanies = companiesWithoutLogin.filter((group) =>
+    [group.name, group.code, group.industry, 'Client company', 'No login account'].some((value) =>
+      value?.toLowerCase().includes(searchTerm))
+  );
+  const directoryCount = users.length + companiesWithoutLogin.length;
+  const visibleCount = filteredUsers.length + filteredCompanies.length;
 
   async function handleDeleteUser() {
     if (!deleteConfirmUser) return;
@@ -1219,10 +1232,10 @@ export default function AdminUsersPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 p-5 dark:border-slate-800">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Existing Accounts ({debouncedSearch ? `${filteredUsers.length} of ${users.length}` : users.length})
+              Users & Client Companies ({debouncedSearch ? `${visibleCount} of ${directoryCount}` : directoryCount})
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Active directory of administrative, consultant and client accounts.
+              {users.length} login accounts · {groups.length} client companies · {companiesWithoutLogin.length} companies without a login
             </p>
           </div>
 
@@ -1253,23 +1266,23 @@ export default function AdminUsersPage() {
           <table className="w-full min-w-[760px] text-left text-xs">
             <thead className="bg-slate-50 uppercase text-slate-500 dark:bg-slate-950 dark:text-slate-400 font-semibold tracking-wider">
               <tr>
-                <th className="p-4">User</th>
-                <th className="p-4">Role</th>
+                <th className="p-4">User or company</th>
+                <th className="p-4">Role or type</th>
                 <th className="p-4">Company / Facilities</th>
                 <th className="p-4">Status</th>
                 <th className="p-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredUsers.length === 0 ? (
+              {visibleCount === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Users className="w-8 h-8 text-slate-400 opacity-60" />
                       <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
                         {debouncedSearch
-                          ? `No accounts found matching "${debouncedSearch}"`
-                          : 'No accounts registered yet.'}
+                          ? `No users or companies match "${debouncedSearch}"`
+                          : 'No users or companies registered yet.'}
                       </p>
                       {debouncedSearch && (
                         <button
@@ -1510,6 +1523,27 @@ export default function AdminUsersPage() {
                 );
               })
             )}
+              {filteredCompanies.map((group) => {
+                const facilityCount = facilities.filter((facility) => facility.clientGroupId === group._id).length;
+                return (
+                  <tr key={`company-${group._id}`} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                    <td className="p-4 font-bold text-slate-900 dark:text-white">{group.name}</td>
+                    <td className="p-4 text-slate-700 dark:text-slate-300">Client company</td>
+                    <td className="p-4 text-slate-500 dark:text-slate-400">
+                      {group.code && <div>{group.code}</div>}
+                      <div>{facilityCount} {facilityCount === 1 ? 'unit' : 'units'} linked</div>
+                    </td>
+                    <td className="p-4">
+                      <span className="rounded-full bg-slate-100 px-2 py-1 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">No login account</span>
+                    </td>
+                    <td className="p-4 text-right">
+                      <Link href={`/clients/${encodeURIComponent(group._id)}`} className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400">
+                        View company
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

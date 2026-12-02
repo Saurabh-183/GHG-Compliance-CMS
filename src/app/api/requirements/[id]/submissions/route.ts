@@ -221,7 +221,7 @@ export async function POST(
         title: 'New Client Evidence Submitted',
         message: `${submitterName} submitted Google Drive document for "${requirement.title}" (${requirement.facilityId}). Vault: ${vaultEntry.vaultFolderPath}`,
         facilityId: requirement.facilityId,
-        linkUrl: '/client-uploads',
+        linkUrl: '/data-review',
         isRead: false,
         createdAt: new Date(),
       });
@@ -233,7 +233,7 @@ export async function POST(
         title: 'Client document ingested to vault',
         message: `"${requirement.title}" — indexed at ${vaultEntry.vaultFolderPath}`,
         facilityId: requirement.facilityId,
-        linkUrl: '/client-uploads',
+        linkUrl: '/data-review',
         isRead: false,
         createdAt: new Date(),
       });

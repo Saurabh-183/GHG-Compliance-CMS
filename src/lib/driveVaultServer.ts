@@ -9,7 +9,13 @@ import {
   type VaultIngestInput,
   type VaultIngestResult,
 } from '@/lib/driveVaultShared';
-import { createDriveWriteClient, isDriveVaultSyncConfigured, type DriveArchiveClient } from '@/lib/driveVaultAuth';
+import {
+  createDriveArchiveClient,
+  createDriveWriteClient,
+  isDriveServiceAccountConfigured,
+  isDriveVaultSyncConfigured,
+  type DriveArchiveClient,
+} from '@/lib/driveVaultAuth';
 import { saveLocalVaultUpload } from '@/lib/localVaultUpload';
 
 export { isDriveVaultSyncConfigured };
@@ -72,8 +78,9 @@ export async function uploadBytesToComplianceVault(args: {
   targetFolderId?: string;
   archive?: DriveArchiveClient & { fileId: string; subfolder: string };
 }): Promise<VaultPlacementResult> {
-  const drive = args.archive?.drive ?? await createDriveWriteClient();
-  if (!drive) {
+  const rootFolderId = args.targetFolderId || process.env.GDRIVE_FOLDER_ID || GOOGLE_DRIVE_FOLDER_ID;
+  const destination = await resolveVaultWriteDestination(rootFolderId, args.archive);
+  if (!destination) {
     const allowLocal =
       process.env.NODE_ENV !== 'production' ||
       process.env.GDRIVE_ENABLE_LOCAL_VAULT_FALLBACK === 'true';
@@ -85,32 +92,7 @@ export async function uploadBytesToComplianceVault(args: {
     );
   }
 
-  const rootFolderId = args.targetFolderId || process.env.GDRIVE_FOLDER_ID || GOOGLE_DRIVE_FOLDER_ID;
-  let sharedDriveId = process.env.GDRIVE_SHARED_DRIVE_ID;
-  if (args.archive) {
-    // Scope archive folder searches to the drive that owns the vault folder.
-    const root = await drive.files.get({
-      fileId: rootFolderId,
-      supportsAllDrives: true,
-      fields: 'driveId,mimeType,trashed,capabilities(canAddChildren)',
-    }).catch((error: unknown) => {
-      const status = (error as { response?: { status?: number } })?.response?.status;
-      if (status === 403 || status === 404) {
-        throw new VaultPlacementError('The archive destination is inaccessible. Check the Drive folder mapping or GDRIVE_FOLDER_ID and grant the Drive account access.');
-      }
-      throw error;
-    });
-    if (root.data.trashed || root.data.mimeType !== 'application/vnd.google-apps.folder') {
-      throw new VaultPlacementError('The archive destination must be an active Google Drive folder.');
-    }
-    if (!root.data.driveId && args.archive.authMode === 'service-account') {
-      throw new VaultPlacementError('The configured vault folder is in My Drive. Connect the vault owner using Google OAuth, or select a folder inside a Google Workspace Shared drive.');
-    }
-    if (root.data.capabilities?.canAddChildren === false) {
-      throw new VaultPlacementError('The Drive account cannot create files in the vault folder. Grant it permission to add files and folders.');
-    }
-    sharedDriveId = root.data.driveId || undefined;
-  }
+  const { drive, sharedDriveId } = destination;
   const folderPath = args.targetFolderId ? '' : args.vaultFolderPath;
   const archivePath = args.archive ? [folderPath, args.archive.subfolder].filter(Boolean).join('/') : folderPath;
   const targetFolderId = await ensureFolderPath(drive, rootFolderId, archivePath, sharedDriveId);
@@ -191,14 +173,19 @@ async function syncToComplianceVault(args: {
     return null;
   }
 
-  const drive = await createDriveWriteClient();
-  if (!drive) return null;
-
   const rootFolderId = process.env.GDRIVE_FOLDER_ID || GOOGLE_DRIVE_FOLDER_ID;
-  const sharedDriveId = process.env.GDRIVE_SHARED_DRIVE_ID;
+  const destination = await resolveVaultWriteDestination(rootFolderId);
+  if (!destination) return null;
+  const { drive, sharedDriveId } = destination;
+  let targetFolderId: string;
+  try {
+    targetFolderId = await ensureFolderPath(drive, rootFolderId, args.vaultFolderPath, sharedDriveId);
+  } catch (error) {
+    console.warn('Unable to prepare compliance vault destination:', error);
+    throw new VaultPlacementError('The compliance vault folder could not be prepared. Ask your administrator to check the vault connection and folder permissions.');
+  }
 
   try {
-    const targetFolderId = await ensureFolderPath(drive, rootFolderId, args.vaultFolderPath, sharedDriveId);
     const targetFolderUrl = `https://drive.google.com/drive/folders/${targetFolderId}`;
 
     if (parsed.resourceType === 'folder') {
@@ -230,8 +217,42 @@ async function syncToComplianceVault(args: {
     };
   } catch (err) {
     console.warn('Compliance vault sync failed:', err);
-    return null;
+    throw new VaultPlacementError('The Drive document could not be added to the vault. Check that the vault Google account can open the link, or attach the file directly.');
   }
+}
+
+async function resolveVaultDriveId(drive: DriveV3, folderId: string): Promise<string | undefined> {
+  const { data } = await drive.files.get({
+    fileId: folderId,
+    supportsAllDrives: true,
+    fields: 'driveId,mimeType,trashed,capabilities(canAddChildren)',
+  }).catch((error: unknown) => {
+    console.warn('Unable to read compliance vault destination:', error);
+    throw new VaultPlacementError('The compliance vault is unavailable. Ask your administrator to check the configured Drive folder and the vault account’s access.');
+  });
+  if (data.trashed || data.mimeType !== 'application/vnd.google-apps.folder') {
+    throw new VaultPlacementError('The compliance vault destination must be an active Google Drive folder.');
+  }
+  if (data.capabilities?.canAddChildren === false) {
+    throw new VaultPlacementError('The vault Google account needs permission to add files and folders to the compliance vault.');
+  }
+  return data.driveId || undefined;
+}
+
+async function resolveVaultWriteDestination(folderId: string, archive?: DriveArchiveClient) {
+  const drive = archive?.drive ?? await createDriveWriteClient();
+  if (!drive) return null;
+  const sharedDriveId = await resolveVaultDriveId(drive, folderId);
+  if (sharedDriveId || archive?.authMode === 'oauth' || (!archive && !isDriveServiceAccountConfigured())) {
+    return { drive, sharedDriveId };
+  }
+  if (!archive) {
+    const oauth = await createDriveArchiveClient();
+    if (oauth?.authMode === 'oauth') {
+      return { drive: oauth.drive, sharedDriveId: await resolveVaultDriveId(oauth.drive, folderId) };
+    }
+  }
+  throw new VaultPlacementError('The compliance vault is in My Drive. Ask your administrator to connect its owner using Google OAuth or move it to a Google Workspace shared drive.');
 }
 
 function escapeDriveQuery(value: string): string {
@@ -447,10 +468,10 @@ export async function getOrEnsureFacilityVaultFolder(facility: {
   const facilityVaultPath = `Client_Submissions/${cleanGroup}/${cleanFacility}`;
 
   // Attempt to resolve or create folder via Google Drive API
-  const drive = await createDriveWriteClient();
-  if (drive) {
-    try {
-      const sharedDriveId = process.env.GDRIVE_SHARED_DRIVE_ID;
+  try {
+    const destination = await resolveVaultWriteDestination(rootFolderId);
+    if (destination) {
+      const { drive, sharedDriveId } = destination;
       const folderId = await ensureFolderPath(drive, rootFolderId, facilityVaultPath, sharedDriveId);
       const folderUrl = `https://drive.google.com/drive/folders/${folderId}`;
 
@@ -471,9 +492,9 @@ export async function getOrEnsureFacilityVaultFolder(facility: {
       }
 
       return { folderId, folderUrl };
-    } catch (err) {
-      console.warn('Failed to ensure facility folder via Drive API:', err);
     }
+  } catch (err) {
+    console.warn('Failed to ensure facility folder via Drive API:', err);
   }
 
   // Fallback: Check if there's any submitted document with vaultFolderUrl / vaultFolderPath

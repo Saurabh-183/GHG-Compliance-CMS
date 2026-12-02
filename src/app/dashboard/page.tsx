@@ -26,6 +26,7 @@ import {
 import { formatDate } from '@/lib/utils';
 import { CarbonCrunchLoader } from '@/components/common/CarbonCrunchLoader';
 import { CompanySelectMui } from '@/components/dashboard/CompanySelectMui';
+import { AdminAccounts } from '@/components/dashboard/AdminAccounts';
 import { FacilitySelectMui } from '@/components/dashboard/FacilitySelectMui';
 import { ClientSubmissionsReviewTable } from '@/components/uploads/ClientSubmissionsReviewTable';
 import { generateDeadlinesForFacilities } from '@/lib/statutoryCalendar';
@@ -337,6 +338,8 @@ export default function DashboardPage() {
           </Link>
         </div>
       ) : null}
+
+      {currentRole === 'ADMIN' && <AdminAccounts />}
 
       {/* Client submissions — same mapping as Data Review (live Drive uploads) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 shadow-sm space-y-4">
