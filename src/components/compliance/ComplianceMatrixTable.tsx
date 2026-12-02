@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { IFacilityComplianceMatrix, ComplianceType } from '@/types';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { ArrowUpRight, HelpCircle } from 'lucide-react';
@@ -9,6 +10,7 @@ import { ArrowUpRight, HelpCircle } from 'lucide-react';
 interface ComplianceMatrixTableProps {
   data: IFacilityComplianceMatrix;
   requestHref?: (framework: ComplianceType, period: string) => string;
+  canCreateAssessment?: boolean;
 }
 
 const complianceLabels: Record<ComplianceType, { title: string; subtitle: string }> = {
@@ -30,8 +32,36 @@ const complianceLabels: Record<ComplianceType, { title: string; subtitle: string
   },
 };
 
-export const ComplianceMatrixTable: React.FC<ComplianceMatrixTableProps> = ({ data, requestHref }) => {
+export const ComplianceMatrixTable: React.FC<ComplianceMatrixTableProps> = ({ data, requestHref, canCreateAssessment }) => {
   const { compliances, matrix, facility, periods } = data;
+  const router = useRouter();
+  const [opening, setOpening] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function openAssessment(framework: ComplianceType, period: string) {
+    if (opening) return;
+    setOpening(`${framework}-${period}`);
+    setError(null);
+    try {
+      const response = await fetch('/api/assessments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ facilityId: facility.facilityId, complianceType: framework, period }),
+      });
+      const result = await response.json();
+      const assessmentId = response.ok ? result.data?._id : response.status === 409 ? result.data?.assessmentId : undefined;
+      if (!assessmentId) {
+        setError(result.error || 'Unable to open the assessment. Try again.');
+        return;
+      }
+      router.push(`/assessments/${encodeURIComponent(assessmentId)}`);
+    } catch {
+      setError('Unable to open the assessment. Try again.');
+    } finally {
+      setOpening(null);
+    }
+  }
+
   return (
     <div className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shadow-md">
       <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/40">
@@ -56,6 +86,7 @@ export const ComplianceMatrixTable: React.FC<ComplianceMatrixTableProps> = ({ da
         </div>
       </div>
 
+      {error && <p role="alert" className="px-4 py-2 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
@@ -101,13 +132,15 @@ if (!cell || !cell.isApplicable) {
                     }
 
                     const targetAssessmentId = cell.assessmentId;
+                    const interactive = Boolean(requestHref || targetAssessmentId || canCreateAssessment);
+                    const isOpening = opening === `${comp}-${period}`;
                     const cellContent = (
                       <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 hover:border-emerald-600 dark:hover:border-emerald-500 hover:bg-white dark:hover:bg-slate-900 hover:shadow-md transition-all cursor-pointer group flex flex-col items-center justify-center gap-2">
                         <div className="flex items-center justify-between w-full">
                           <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
                             {period}
                           </span>
-                          <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+                          {interactive && <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />}
                         </div>
 
                         {/* Dual Status: Workflow + Compliance Outcome */}
@@ -132,11 +165,18 @@ if (!cell || !cell.isApplicable) {
                           <Link href={`/assessments/${targetAssessmentId}`} className="block focus:outline-none">
                             {cellContent}
                           </Link>
-                        ) : (
-                          <Link href={`/facilities/${facility.facilityId}`} className="block focus:outline-none">
+                        ) : canCreateAssessment ? (
+                          <button
+                            type="button"
+                            aria-label={`${isOpening ? 'Opening' : 'Open'} ${info.title} ${period} assessment`}
+                            aria-busy={isOpening}
+                            disabled={opening !== null}
+                            onClick={() => void openAssessment(comp, period)}
+                            className="block w-full rounded-lg text-xs focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-70"
+                          >
                             {cellContent}
-                          </Link>
-                        )}
+                          </button>
+                        ) : cellContent}
                       </td>
                     );
                   })}

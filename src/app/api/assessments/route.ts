@@ -6,6 +6,7 @@ import { getSessionFromRequest, isAuthorizedForFacility, authorizeRole } from '@
 import { ComplianceOutcome, ComplianceType, WorkflowStatus, IMetricValue } from '@/types';
 import { loadComplianceWorkflow } from '@/lib/loadComplianceWorkflow';
 import { complianceScopeKey } from '@/lib/complianceWorkflow';
+import { normalizeFinancialYearPeriod } from '@/lib/financialYears';
 
 export async function GET(request: NextRequest) {
   try {
@@ -110,11 +111,14 @@ export async function POST(request: NextRequest) {
 
     // Assessment creation is permitted only for a facility/framework/year that
     // has an explicit applicable record. This blocks empty/fabricated reports.
-    const normalizedPeriod = /^FY/i.test(body.period) ? body.period.toUpperCase() : `FY${body.period}`;
+    const normalizedPeriod = normalizeFinancialYearPeriod(body.period);
+    const periodFilter = normalizedPeriod
+      ? new RegExp(`^(?:FY\\s*)?${normalizedPeriod.slice(2)}$`, 'i')
+      : body.period;
     const applicability = await ComplianceApplicabilityModel.findOne({
       facilityId: body.facilityId.toUpperCase(),
       complianceType: body.complianceType,
-      period: { $in: [body.period, normalizedPeriod] },
+      period: periodFilter,
       isApplicable: true,
     }).lean();
     if (!applicability) {
@@ -127,7 +131,7 @@ export async function POST(request: NextRequest) {
     const existingAssessment = await AssessmentModel.findOne({
       facilityId: body.facilityId.toUpperCase(),
       complianceType: body.complianceType,
-      period: body.period,
+      period: periodFilter,
     }).lean();
     if (existingAssessment) {
       return NextResponse.json(
@@ -139,6 +143,7 @@ export async function POST(request: NextRequest) {
     const newAssessment = await AssessmentModel.create({
       ...body,
       facilityId: body.facilityId.toUpperCase(),
+      period: normalizedPeriod || body.period,
       assignedConsultantId: session?.userId,
       version: 1,
     });
