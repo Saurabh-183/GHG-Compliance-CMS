@@ -8,6 +8,7 @@ import { FacilityModel } from '@/models/Facility';
 import { ClientGroupModel } from '@/models/ClientGroup';
 import { Notification } from '@/models/Notification';
 import { getClientFacilityIdsByGroup } from '@/lib/clientFacilityAccess';
+import sendMail  from '@/lib/nodemailer';
 
 export async function GET(request: NextRequest) {
   const session = getSessionFromRequest(request);
@@ -236,6 +237,14 @@ export async function POST(request: NextRequest) {
       clientGroupIds: role === 'CONSULTANT' ? ((body as any)._resolvedClientGroupIds || []) : undefined,
       authorizedFacilityIds,
     });
+    if(role === 'CLIENT'){
+      try{
+        await sendMail(email)
+        console.log("Mail sent")
+      }catch(error){
+        console.error(error)
+      }
+    } ; 
     if (role === 'CONSULTANT') {
       const resolvedGroupIds = (body as any)._resolvedClientGroupIds || [];
       if (resolvedGroupIds.length > 0) {
