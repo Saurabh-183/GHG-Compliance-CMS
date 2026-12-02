@@ -472,7 +472,10 @@ export default function FacilityDashboardPage() {
       </div>
 
       {/* Module 1: Multi-Year Compliance Matrix (Section 5.2) */}
-      <ComplianceMatrixTable data={matrixData} />
+      <ComplianceMatrixTable
+        data={matrixData}
+        canCreateAssessment={currentUser?.role === 'ADMIN' || currentUser?.role === 'CONSULTANT'}
+      />
 
       {/* Client-Submitted Evidence Section */}
       <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-6 shadow-md space-y-4">

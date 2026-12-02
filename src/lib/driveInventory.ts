@@ -43,7 +43,8 @@ export async function readDriveTree(
 ) {
   if (!includePath([rootFolderId])) return [];
 
-  const rootMeta = await drive.files.get({ fileId: rootFolderId, fields: 'id,name,mimeType,parents,webViewLink,modifiedTime,createdTime,trashed', supportsAllDrives: true });
+  const rootMeta = await drive.files.get({ fileId: rootFolderId, fields: 'id,name,mimeType,parents,webViewLink,modifiedTime,createdTime,trashed,driveId', supportsAllDrives: true });
+  const sharedDriveId = rootMeta.data.driveId;
   const rootFile = rootMeta.data as DriveFile;
   if (rootFile.trashed || rootFile.mimeType !== FOLDER_MIME) throw new Error('Drive root must point to an active Google Drive folder.');
   const nodes: DriveFile[] = [{ ...rootFile, parents: [], __pathNames: [rootFile.name || 'Drive root'], __pathDriveIds: [rootFolderId] } as DriveFile];
@@ -69,7 +70,7 @@ export async function readDriveTree(
         fields: 'nextPageToken,files(id,name,mimeType,parents,webViewLink,webContentLink,size,modifiedTime,createdTime,trashed,shortcutDetails)',
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
-        ...(process.env.GDRIVE_SHARED_DRIVE_ID ? { corpora: 'drive' as const, driveId: process.env.GDRIVE_SHARED_DRIVE_ID } : {}),
+        ...(sharedDriveId ? { corpora: 'drive' as const, driveId: sharedDriveId } : {}),
       });
       const children = (response.data.files || []) as DriveFile[];
       for (const file of children) {
